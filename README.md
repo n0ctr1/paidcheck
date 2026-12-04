@@ -1,91 +1,275 @@
 # paidcheck
 
-Verifiable payee identity for x402 agents on Hedera. One paid call gives your agent an ENS
-name, an ERC-8004 registration and a signed link to the Hedera account it gets paid on.
-paidcheck then checks that link before payments and drops the `bound` mark if it breaks.
+Payee identity for x402 agents on Hedera.
 
-Status: Hedera testnet + Sepolia (ENSv2). Hackathon build, work in progress.
+An x402 buyer takes `payTo` from the same 402 response that anyone in the middle can rewrite.
+paidcheck gives a seller agent a public identity that says where it is paid (an ENS name, an
+ERC-8004 registration and a signed ERC-8478 payee delegation), checks that identity before
+every buyer signs, and removes the `bound` mark from the seller's ENS records when the
+binding breaks.
 
-- API: https://api.paidcheck.dev (`GET /health`)
+Status: Hedera testnet and Sepolia (ENSv2). Built for ETHGlobal, December 2026.
+
+- Public page: https://paidcheck.dev (every number on it is read live from the API)
+- API: https://api.paidcheck.dev (`GET /health`, `GET /public/state`)
 - paidcheck's own identity: `paidcheck.eth`, ERC-8004 agent 232 on Hedera testnet
-- Ledger (HCS): [0.0.11722272](https://hashscan.io/testnet/topic/0.0.11722272), verdicts: [0.0.11722273](https://hashscan.io/testnet/topic/0.0.11722273)
+- HCS ledger: [0.0.11722272](https://hashscan.io/testnet/topic/0.0.11722272), verdicts: [0.0.11722273](https://hashscan.io/testnet/topic/0.0.11722273)
 
-## Why
+## The demo, live
 
-A buying agent takes the `payTo` address from the same HTTP 402 response that anyone in the
-middle can rewrite. [ERC-8478](https://eips.ethereum.org/EIPS/eip-8478) binds `payTo` to an
-ERC-8004 agent; paidcheck implements that for Hedera and anchors the identity in ENS.
+Two test services answer the same paid weather request with the same identity metadata
+(`extra.erc8004` naming agent 233, `weather.paidcheck.eth`). Both are fixtures: paidcheck's
+own test traffic, tagged `fixture` on the ledger and never counted as revenue.
 
-## Get an identity for your agent (`/mint`)
+| Service | payTo | paidcheck says |
+| --- | --- | --- |
+| `https://api.paidcheck.dev/fixtures/weather` | the agent's own account | `bound`: ERC-8478 `verified-delegation`, Hedera `verified-alias`, ENS I2-I5 pass |
+| `https://api.paidcheck.dev/fixtures/impostor/weather` | someone else's account | `mismatch`: ERC-8478 `invalid-delegation (pay-to)`, ENS I4 fail |
 
-You get `<label>.paidcheck.eth` on Sepolia (ENSv2) with:
+1. **Issue.** `bindkit mint` gave the seller `weather.paidcheck.eth`, ERC-8004 agent 233 on
+   Hedera testnet, every ENS record below and a payee delegation, for one x402 payment.
+2. **Pay the honest seller.** A buyer with the SDK pays `/check`, gets `bound` and pays.
+3. **Refuse the impostor.** Same metadata, rewritten `payTo`: `mismatch`, nothing is signed.
+4. **Revoke.** The seller moves `payTo` to another account without a new delegation. Watch
+   re-reads the live 402 answer, writes an `unbound` verdict to HCS and clears
+   `paidcheck:bound` in ENS (27 s in the recorded run). When the payee is bound again, the
+   mark returns, pointing at a new verdict.
 
-| Record | Standard |
-| --- | --- |
-| `agent-context`, `agent-endpoint[web]` (your x402 endpoint) | ENSIP-26 |
-| link to your ERC-8004 agent on Hedera testnet, both ways | ERC-8004, ENSIP-25 |
-| your Hedera account in `accounts[296]`, with your signed consent | ENSIP-28 |
-| payment preference: USDC on Hedera testnet | ENSIP-31 |
-| `paidcheck:bound` = the HCS verdict that checked all of the above | paidcheck |
+Run 2 and 3 yourself with any funded Hedera testnet account: `npx tsx scripts/demo-buyer.ts`
+(see [Buyers](#buyers)).
 
-You own the name and the agent. You can edit `agent-context` and `agent-endpoint[web]`
-yourself; paidcheck keeps only the right to write `paidcheck:bound`.
+## How it works
 
-**Requirements**
+```
+seller ──bindkit mint──▶ paidcheck /mint ──▶ ENS name + records (Sepolia, ENSv2)
+   │   (x402, USDC)                    └──▶ ERC-8004 agent, payees list (Hedera testnet)
+   └──signs ERC-8478 delegation after setAgentWallet
 
-- A Hedera testnet **ECDSA account with an EVM alias** (the one your x402 endpoint is paid to).
-  ED25519 and long-zero accounts cannot sign the EIP-712 consents; bindkit checks this first.
-- Testnet USDC (`0.0.429274`) on that account, associated. [Circle faucet](https://faucet.circle.com), network Hedera Testnet.
+buyer ──x402 client + withPaidcheck──▶ paidcheck /check ($0.005) ──▶ tier ──▶ sign or refuse
+                                              └──▶ verdict on HCS
+
+watch (every 20 s) ──▶ seller's live 402 ──▶ bound? ──no──▶ unbound verdict, clear paidcheck:bound
+```
+
+### What a mint writes
+
+| Where | What | Standard |
+| --- | --- | --- |
+| Sepolia, ENSv2 | `<label>.paidcheck.eth`, owned by the seller, with its own resolver | ENSv2 |
+| ENS text | `agent-context`, `agent-endpoint[web]` (the x402 endpoint) | ENSIP-26 |
+| ENS text | `agent-registration[<ERC-7930 registry>][<agentId>]` = `1` | ENSIP-25 |
+| ENS data | `accounts[296]` = the seller's EVM address, plus its signed consent | ENSIP-28 |
+| ENS data | `payment-preference` = USDC (`0.0.429274`) on chain 296 | ENSIP-31 |
+| ENS text | `paidcheck:bound` = `<verdict topic>@<sequence>`, the HCS verdict behind the mark | paidcheck |
+| Hedera testnet | ERC-8004 agent owned by the seller, agent wallet set by the seller, registration file with `web`, `x402` (with `payees`) and `ENS` services | ERC-8004, ERC-8478 §6 |
+| seller's 402 | `extra.erc8004 = { registry, agentId, delegation }`, the delegation signed by the agent wallet | ERC-8478 §1, §3 |
+
+Keys stay with the seller: bindkit signs the ENSIP-28 consent, `setAgentWallet` and the
+payee delegation locally. paidcheck pays the gas and writes the records, then transfers the
+agent to the seller. The seller can edit its own `agent-context` and `agent-endpoint[web]`;
+paidcheck keeps only the right to write `paidcheck:bound`.
+
+### Checks
+
+All identity checks are chain reads at one block per chain, deterministic and free to repeat.
+No LLM takes part in a verdict.
+
+| ID | Check | Basis |
+| --- | --- | --- |
+| I1 | the endpoint is listed in the agent's registration; `payTo` is the agent wallet or covered by a valid delegation | ERC-8004 + ERC-8478 |
+| I2 | the ENS name links to the same registry entry | ENSIP-25 |
+| I3 | the endpoint's origin is in the name's agent records | ENSIP-26 |
+| I4 | `payTo` is among the name's accounts with signed consent | ENSIP-28 |
+| I5 | network and asset of the 402 match the name's payment preference | ENSIP-31 |
+
+I1 is ERC-8478 unchanged, so any other checker of the standard gives the same outcome. The
+binding code passes all 18 published ERC-8478 test vectors (pinned copy and sha256 in
+`packages/binding/test/vectors`).
+
+### Tiers
+
+| Tier | When | The SDK |
+| --- | --- | --- |
+| `bound` | ERC-8478 `verified-wallet` / `verified-delegation` (or the Hedera profile, below), and no ENS contradiction | signs |
+| `unbound` | no identity vouches for the payee | buyer's policy (deny by default) |
+| `mismatch` | the identity contradicts the payee | never signs |
+| `not-read` | a read failed, or the answer is older than 120 s | never counts as checked |
+
+Every report names the blocks it read (`readAt`), so a buyer can re-derive it without
+trusting paidcheck. The SDK recomputes the tier from the outcomes itself, as ERC-8481
+leaves policy to the consumer.
+
+## Hedera profile for ERC-8478
+
+ERC-8478's rule 2(a) ("`payTo` is the agent wallet") applies only to EVM networks. On Hedera,
+x402 pays an account id like `0.0.11721904`, while ERC-8004 and ENSIP-28 hold EVM addresses.
+paidcheck handles this in two layers:
+
+1. **Strict ERC-8478, by delegation.** The seller's agent wallet signs a `PayeeDelegation`
+   (domain `x402 Payee Delegation`, version `2`) naming `network = hedera:testnet`,
+   `payTo = 0.0.x`, the USDC token id as `asset` and the endpoint's origin, valid for 30 days
+   (the standard allows at most 90). `walletSetAt` is the block of the `MetadataSet` event
+   that set the agent wallet, so rotating the wallet revokes the delegation. The payee is
+   listed under the `x402` service's `payees` in the registration file (§6). Any ERC-8478
+   checker then reads `verified-delegation`.
+2. **Hedera profile, by account.** paidcheck reads the account from the mirror node and
+   accepts it as the agent's own (`verified-alias`) only if both its EVM alias and the
+   address derived from its current ECDSA key equal the agent wallet. The alias alone is not
+   enough: a Hedera account can change its key and keep its alias. This outcome is reported
+   next to the ERC-8478 outcome and never replaces it.
+
+For ENSIP-28, the Hedera account is written as `accounts[296]` with the account's EVM
+address (chain id of Hedera testnet's EVM layer), bridged through the mirror node the same
+way. Only ECDSA accounts with an EVM alias can sign these consents, so bindkit refuses
+ED25519 and long-zero accounts before any payment.
+
+Versions this build follows: ERC-8478 draft of 2026-10-30, its `vectors.json` (sha256
+`38f7f8df71b4cffcdda60112adb485c84f9f11d851a70d306d4f6fb7aa93d60d`), ERC-8004
+IdentityRegistry `0x8004A818BFB912233c491871b3d84c89A494BD9e` on Hedera testnet.
+
+## Sellers
+
+Requirements:
+
+- A Hedera testnet **ECDSA account with an EVM alias**, the one your x402 endpoint is paid to.
+- Testnet USDC (`0.0.429274`) on it ([Circle faucet](https://faucet.circle.com), network Hedera Testnet) and a little HBAR for `setAgentWallet`.
 - Node 22.
-
-**Run**
 
 ```sh
 git clone https://github.com/n0ctr1/paidcheck && cd paidcheck && npm ci
-export SELLER_PRIVATE_KEY=0x...   # stays on your machine; only signatures are sent
+export SELLER_PRIVATE_KEY=0x...   # stays on your machine; only signatures leave it
 npm run bindkit -- mint --label myagent \
   --endpoint https://myagent.example/x402 \
   --context "What my agent sells" \
   --account 0.0.1234567 --max-usd 2
 ```
 
-bindkit signs the ENSIP-28 consent locally, asks for a free quote, pays it over x402 (refused
-if above `--max-usd`), waits for the mint, sends `setAgentWallet` from your account and waits
-for the verdict. Price: $0.50 + gas measured at quote time (about $0.60 now). If paidcheck
-fails after you paid, the payment is refunded in full and the name is revoked.
+bindkit checks your account, signs the consent, gets a free quote, pays it over x402
+(refused above `--max-usd`), waits for the mint, sends `setAgentWallet` from your key, waits
+for the verdict and signs the payee delegation. It saves the delegation to
+`delegations/<name>.json`: serve it as `extra.erc8004.delegation` in your 402 answers.
 
-## Architecture
+The price is gas measured at quote time plus a $0.50 margin (about $0.60–0.70 so far). If
+paidcheck fails after you paid, you are refunded in full.
 
-TypeScript monorepo (npm workspaces, Hono).
+Renew the delegation before it expires (30 days), or after rotating your agent wallet:
 
-| Package | Role |
-| --- | --- |
-| `api` | `/mint/prepare` (free quote), `/mint/:id/pay` (x402, Blocky402 facilitator), job worker |
-| `minter` | mint job: ERC-8004 on Hedera, resolver + records + subname on Sepolia, binding check, refunds; write-ahead transactions |
-| `bindkit` | seller CLI |
-| `ledger` | revenue, cost, refund lines and verdicts on HCS, written once per key |
-| `economy` | quote = margin + measured gas |
-| `ens-v2`, `erc8004`, `hedera` | contracts, record encodings, mirror node helpers |
+```sh
+npm run bindkit -- delegate --label myagent --account 0.0.1234567
+```
+
+## Buyers
+
+**SDK** (`packages/sdk`): a hook on your x402 client. It asks `/check` about the requirement
+it is about to sign, recomputes the tier and aborts unless the payee is bound.
+
+```ts
+import { withPaidcheck } from "@paidcheck/sdk";
+
+const client = x402Client.fromConfig({ schemes: [/* your Hedera signer */] });
+const checkFetch = wrapFetchWithPayment(fetch, x402Client.fromConfig({ /* pays /check */ }));
+withPaidcheck(client, { checkFetch, onDecision: (d) => log(d) });
+const pay = wrapFetchWithPayment(fetch, client);
+await pay("https://seller.example/x402"); // mismatch, not-read: never signed
+```
+
+`scripts/demo-buyer.ts` is the full example (pays the honest fixture, refuses the impostor).
+
+**MCP** (`packages/mcp`): tools `check_payee` (paid `/check` from your account; returns the
+reports and whether to pay) and `list_agents` (free).
+
+```json
+{
+  "mcpServers": {
+    "paidcheck": {
+      "command": "npm",
+      "args": ["run", "--silent", "--prefix", "/path/to/paidcheck", "mcp"],
+      "env": { "PAIDCHECK_PAYER_ACCOUNT_ID": "0.0.x", "PAIDCHECK_PAYER_PRIVATE_KEY": "0x..." }
+    }
+  }
+}
+```
+
+## API
+
+| Endpoint | Price | What |
+| --- | --- | --- |
+| `POST /mint/prepare` | free | quote for a mint (signed consent, label, endpoint); nothing written on chain |
+| `POST /mint/:id/pay` | quote, x402 | pay and start the mint |
+| `GET /mint/:id`, `POST /mint/:id/resume` | free | job state; nudge the worker after `setAgentWallet` |
+| `POST /mint/:id/delegation` | free | keep the seller's delegation, accepted only if it checks `verified-delegation` |
+| `GET /agents/:name` | free | the finished mint of a name |
+| `POST /check` | $0.005, x402 | `{ url }`, `{ requirement, resourceUrl }` or `{ paymentRequired }`; returns reports with `hcsRef` |
+| `GET /public/state` | free | agents with watch state, the live demo checks, the ledger summed by type and tag |
+| `GET /health` | free | |
+
+All x402 payments are USDC on Hedera testnet through the Blocky402 facilitator, paid to
+paidcheck's account `0.0.10398276`.
 
 ## Economics
 
-Every operation is a line on the HCS ledger topic: revenue, gas and HCS costs, refunds, with
-the HBAR/ETH price and its source. Payments by paidcheck's own test seller are tagged
-`fixture`, the starting deposit `seed`; neither counts as revenue. A mint is priced from gas
-measured on earlier mints plus a fixed margin, so it does not run at a loss.
+paidcheck has its own Hedera account; it earns and spends there, and every operation is a
+line on the HCS ledger topic: revenue, gas, HCS fees, refunds, funding and seed, with the
+HBAR/ETH price and its source (Hedera exchange rate, Chainlink ETH/USD on Sepolia).
+
+| | Revenue | Cost (measured) |
+| --- | --- | --- |
+| `/mint` | gas + $0.50 | Sepolia gas (name, resolver, records, roles), Hedera gas (register, URI, transfer), HCS |
+| `/check` | $0.005 | two HCS messages, about $0.0006 at 0.05 USD/HBAR |
+| watch change | none | one HCS verdict + one Sepolia `setText` |
+
+- A mint is priced from gas measured on earlier mints plus a fixed margin, so it does not
+  run at a loss; a failed mint is refunded and the refund is on the ledger.
+- HCS fees are read from the mirror node and booked once each by a fee book; no paid record
+  queries.
+- Payments from paidcheck's own fixture accounts are tagged `fixture`, the starting deposit
+  `seed`; neither is revenue. The public page shows revenue from others, costs and net
+  without fixtures.
+
+## Architecture
+
+TypeScript monorepo, npm workspaces, Hono.
+
+| Package | Role |
+| --- | --- |
+| `binding` | pure functions: ERC-8478 checker (18/18 vectors), delegation issuing, ENS rules I2-I5, Hedera profile, tiers |
+| `readers` | registry, registration file, wallet event (mirror logs), Hedera account and ENS records at one block; 402 parsing; public-HTTPS guard |
+| `api` | `/mint`, `/check`, delegation, public state, watch, HCS fee book; x402 via `@x402/hono` |
+| `minter` | the mint job: ERC-8004 on Hedera, subname + resolver + records on Sepolia, verdict, refunds; write-ahead transactions, resumable |
+| `bindkit` | seller CLI (`mint`, `delegate`) |
+| `sdk` | `withPaidcheck` guard for x402 clients |
+| `mcp` | MCP server: `check_payee`, `list_agents` |
+| `fixtures` | the honest and impostor demo services |
+| `web` | https://paidcheck.dev, static, reads `/public/state` |
+| `ledger`, `economy` | HCS lines written once per key (reconcile before retry), prices, quotes |
+| `ens-v2`, `erc8004`, `hedera` | contracts, record encodings, mirror node helpers |
 
 ## Related work
 
-- **Toll** (author of ERC-8478/8481): payee checks on Robinhood Chain and Solana, no ENS.
-- **HOL Registry Broker**: HCS-10 and ERC-8004 registration for Hedera agents, no ENS, no `payTo` binding.
-- **dinamic.eth, Ensemble / Adapter8004**: ENS + ERC-8004 agent names, no payment identity (ENSIP-28/31, ERC-8478) and no Hedera.
+All of these judge a payee by indirect signals or by data the service itself provides;
+paidcheck judges it by a public identity under an open standard, anchored in ENS.
+
+| Project | What it does | Difference |
+| --- | --- | --- |
+| [ERC-8478](https://eips.ethereum.org/EIPS/eip-8478) | standard binding `payTo` to an ERC-8004 agent | paidcheck implements it and adds ENS and a Hedera profile |
+| Toll (t0ll.xyz), author of ERC-8478/8481 | ERC-8478 checks in its facilitator, SDK, MCP; Robinhood Chain and Solana | closest in mechanics; paidcheck adds ENS as the identity anchor and Hedera |
+| HOL Registry Broker | HCS-10 and ERC-8004 registration for Hedera agents | no ENS, no `payTo` binding or check |
+| dinamic.eth, Ensemble / Adapter8004 | ENS + ERC-8004 agent names (ENSIP-25/26, MCP/A2A) | no payment identity: ENSIP-28/31, ERC-8478, checks before payment, revocation |
+| x402-list | uptime, 402 checks, history of `payTo` and prices | identity instead of address history |
+| Vouch | scores the recipient wallet (age, settlements) | a verifiable binding instead of heuristics |
+| SendCheck, verify-before-pay | a card signed by the service itself | identity from public registries, not from the service |
+| PaySentry | allow-lists kept by the buyer | no manual list |
 
 ## Development
 
 ```sh
-npm test                  # unit tests
+npm ci
+npm test                 # unit tests
 npm run typecheck
-npx tsx scripts/smoke.ts https://api.paidcheck.dev smoke-2.paidcheck.eth
+npm run api              # the API (needs .env, see .env.example)
+npx tsx scripts/smoke.ts https://api.paidcheck.dev weather.paidcheck.eth
+npx tsx scripts/check-payee.ts https://api.paidcheck.dev/fixtures/impostor/weather   # local check, no payment
 ```
 
-Configuration: see `.env.example`.
+Deployment: one API instance per operator key (it is the only writer of its Sepolia and
+Hedera transactions), behind Caddy for TLS; the public page is the static `packages/web/public`.
