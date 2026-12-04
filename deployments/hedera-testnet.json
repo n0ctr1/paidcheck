@@ -8,5 +8,9 @@
   "seller": "0x2FE40599728586D9044d5A7388c202e9D7A0905E",
   "ensName": "seller.paidcheck.eth",
   "ensResolver": "0xa8DCBf4A8aFEBF00D8F6287808D7CE0f50D16765",
-  "ensip25Key": "agent-registration[0x00010000020128148004a818bfb912233c491871b3d84c89a494bd9e][223]"
+  "ensip25Key": "agent-registration[0x00010000020128148004a818bfb912233c491871b3d84c89a494bd9e][223]",
+  "topics": {
+    "ledger": "0.0.11722272",
+    "verdicts": "0.0.11722273"
+  }
 }

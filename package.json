@@ -13,7 +13,8 @@
     "test": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
     "m0:spike": "tsx scripts/m0-spike.ts",
-    "m1:agent": "tsx scripts/m1-agent.ts"
+    "m1:agent": "tsx scripts/m1-agent.ts",
+    "ledger:init": "tsx scripts/ledger-init.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

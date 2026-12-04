@@ -115,9 +115,9 @@ export interface SubmitIntent {
 
 /**
  * Reconcile-before-retry: writes `m` at most once per idempotency key.
- * The caller persists the intent before the call (via `persist`). On a retry with an earlier
- * intent, the mirror node is checked first; within MIRROR_GRACE_MS of the earlier attempt it
- * keeps polling rather than writing a second copy.
+ * The mirror node is always checked for the key before writing. If an earlier attempt was
+ * persisted (`intent`), polling continues for MIRROR_GRACE_MS after it, so mirror lag cannot
+ * cause a second copy. The new intent is persisted (via `persist`) before submitting.
  */
 export async function submitOnce(
   hcs: Hcs,
@@ -127,17 +127,15 @@ export async function submitOnce(
   persist: (i: SubmitIntent) => Promise<void>,
 ): Promise<SubmitIntent & { sequence: string }> {
   if (intent?.sequence) return intent as SubmitIntent & { sequence: string };
-  if (intent) {
-    for (;;) {
-      const found = await hcs.findByKey(topicId, m.k);
-      if (found) {
-        const done = { ...intent, sequence: found.sequence, consensusAt: found.consensusAt };
-        await persist(done);
-        return done;
-      }
-      if (Date.now() - intent.at > MIRROR_GRACE_MS) break;
-      await new Promise((r) => setTimeout(r, 3_000));
+  for (;;) {
+    const found = await hcs.findByKey(topicId, m.k);
+    if (found) {
+      const done = { ...(intent ?? { at: Date.now() }), sequence: found.sequence, consensusAt: found.consensusAt };
+      await persist(done);
+      return done;
     }
+    if (!intent || Date.now() - intent.at > MIRROR_GRACE_MS) break;
+    await new Promise((r) => setTimeout(r, 3_000));
   }
   const next: SubmitIntent = { at: Date.now() };
   await persist(next);
