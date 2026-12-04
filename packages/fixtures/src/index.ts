@@ -24,6 +24,8 @@ export interface FixtureConfig {
   /** CAIP-10 registry and agent id of the honest seller (from its finished /mint). */
   registry: string;
   agentId: string;
+  /** Public origin the services are reached at (behind a TLS proxy the app itself sees http). */
+  publicBaseUrl: string;
 }
 
 const NOTICE = "FIXTURE: paidcheck demo service, not a real product";
@@ -36,8 +38,8 @@ export function mountFixtures(app: Hono, server: x402ResourceServer, cfg: Fixtur
   const extra = { erc8004: { registry: cfg.registry, agentId: cfg.agentId, delegation: null } };
   const option = (payTo: string) => ({ scheme: "exact", network: cfg.network as `${string}:${string}`, payTo, price: { amount: cfg.amount, asset: cfg.asset }, extra });
   const paid: MiddlewareHandler = paymentMiddleware({
-    "GET /fixtures/weather": { accepts: option(cfg.sellerPayTo), description: `${NOTICE} (honest seller)`, mimeType: "application/json" },
-    "GET /fixtures/impostor/weather": { accepts: option(cfg.impostorPayTo), description: `${NOTICE} (impostor: payTo rewritten)`, mimeType: "application/json" },
+    "GET /fixtures/weather": { accepts: option(cfg.sellerPayTo), resource: `${cfg.publicBaseUrl}/fixtures/weather`, description: `${NOTICE} (honest seller)`, mimeType: "application/json" },
+    "GET /fixtures/impostor/weather": { accepts: option(cfg.impostorPayTo), resource: `${cfg.publicBaseUrl}/fixtures/impostor/weather`, description: `${NOTICE} (impostor: payTo rewritten)`, mimeType: "application/json" },
   }, server);
   app.use("/fixtures/*", paid);
   app.get("/fixtures/weather", (c) => c.json({ ...weather(), seller: "honest" }));

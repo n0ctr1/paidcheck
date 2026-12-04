@@ -15,6 +15,7 @@ const fixtures = fixtureJob ? {
   sellerPayTo: fixtureJob.input.seller.accountId,
   impostorPayTo: process.env.FIXTURE_IMPOSTOR_PAYTO?.trim() || "0.0.10399372",
   registry: `eip155:296:${ERC8004_TESTNET.identityRegistry}`, agentId: fixtureJob.agentId!,
+  publicBaseUrl: (process.env.PUBLIC_BASE_URL?.trim() || "https://api.paidcheck.dev").replace(/\/$/, ""),
 } : undefined;
 console.log(fixtures ? `fixtures: ${fixtureName} agent ${fixtures.agentId}` : `fixtures: off (no finished mint of ${fixtureName})`);
 const { app, sweep } = createApp(ctx, { facilitator, fixtures, quotesPerMinute: Number(process.env.QUOTE_RATE_PER_MIN ?? 10) });
