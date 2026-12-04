@@ -8,7 +8,7 @@ import { TerminalError } from "./errors.js";
 import { sendOnce } from "./txlog.js";
 import { finalizeCalls } from "./records.js";
 import { checkBinding } from "./verify.js";
-import { currentPrices, gasLine, hcsFeeLine, writeLines } from "./ledgerLines.js";
+import { currentPrices, gasLine, writeLines } from "./ledgerLines.js";
 import type { MintJob } from "./types.js";
 
 /**
@@ -50,6 +50,5 @@ export async function finalizeSteps(ctx: MinterContext, job: MintJob): Promise<v
 
   const prices = await currentPrices(ctx);
   await writeLines(ctx, job, [gasLine(job, "sepolia.finalize", prices)]);
-  const hcsLine = hcsFeeLine(job, "finalize", prices);
-  if (hcsLine) await writeLines(ctx, job, [hcsLine]);
+  // HCS fees are booked by the API's fee book (packages/api/src/fees.ts), once each.
 }

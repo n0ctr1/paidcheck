@@ -11,15 +11,17 @@ import { encodeMessage, type HcsMessage } from "./entries.js";
 export interface Submitted {
   topicId: string;
   sequence: string;
-  consensusAt: string;
   txId: string;
-  /** Network fee paid for the submission, in tinybar. */
-  feeTinybar: bigint;
+  consensusAt?: string;
+  /** Network fee, when known. Not read at submit time: see Hcs.submit. */
+  feeTinybar?: bigint;
 }
 
 export interface FoundMessage {
   sequence: string;
   consensusAt: string;
+  /** Mirror node consensus timestamp, "<seconds>.<nanos>": identifies the transaction. */
+  consensusTimestamp?: string;
   message: HcsMessage;
 }
 
@@ -56,15 +58,33 @@ export class Hcs {
       .setTopicId(topicId)
       .setMessage(encodeMessage(m))
       .execute(this.client);
+    // Receipt only: a record query is itself paid (about 0.002 HBAR on testnet, measured on
+    // the mirror node) and would be a cost no ledger line could see. The fee is read later,
+    // free, from the mirror node (feeOf).
     const receipt = await resp.getReceipt(this.client);
-    const record = await resp.getRecord(this.client);
-    return {
-      topicId,
-      sequence: receipt.topicSequenceNumber!.toString(),
-      consensusAt: record.consensusTimestamp.toDate().toISOString(),
-      txId: resp.transactionId.toString(),
-      feeTinybar: BigInt(record.transactionFee.toTinybars().toString()),
-    };
+    return { topicId, sequence: receipt.topicSequenceNumber!.toString(), txId: resp.transactionId.toString() };
+  }
+
+  /**
+   * Fee charged for one transaction, from the mirror node: by transaction id ("0.0.x@s.n") or
+   * consensus timestamp ("s.n"). null while the mirror node does not show it yet.
+   */
+  async feeOf(ref: { txId?: string; consensusTimestamp?: string }): Promise<bigint | null> {
+    const base = this.mirrorUrl.replace(/\/$/, "");
+    let url: string;
+    if (ref.txId) {
+      const m = /^(\d+\.\d+\.\d+)@(\d+)\.(\d+)$/.exec(ref.txId);
+      if (!m) return null;
+      url = `${base}/api/v1/transactions/${m[1]}-${m[2]}-${m[3]}`;
+    } else if (ref.consensusTimestamp) {
+      url = `${base}/api/v1/transactions?timestamp=${ref.consensusTimestamp}`;
+    } else return null;
+    const res = await fetch(url);
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`mirror transaction HTTP ${res.status}`);
+    const d = (await res.json()) as { transactions?: { charged_tx_fee: number; result: string; scheduled?: boolean }[] };
+    const tx = d.transactions?.find((t) => !t.scheduled) ?? d.transactions?.[0];
+    return tx ? BigInt(tx.charged_tx_fee) : null;
   }
 
   /** Scans the topic newest-first for a message with idempotency key `k`. */
@@ -91,6 +111,7 @@ export class Hcs {
           return {
             sequence: String(m.sequence_number),
             consensusAt: new Date(Number(m.consensus_timestamp.split(".")[0]) * 1000).toISOString(),
+            consensusTimestamp: m.consensus_timestamp,
             message: parsed,
           };
         }
@@ -109,6 +130,8 @@ export interface SubmitIntent {
   at: number;
   sequence?: string;
   consensusAt?: string;
+  /** Mirror consensus timestamp, when the message was found there instead of submitted. */
+  consensusTimestamp?: string;
   txId?: string;
   feeTinybar?: string;
 }
@@ -130,7 +153,7 @@ export async function submitOnce(
   for (;;) {
     const found = await hcs.findByKey(topicId, m.k);
     if (found) {
-      const done = { ...(intent ?? { at: Date.now() }), sequence: found.sequence, consensusAt: found.consensusAt };
+      const done = { ...(intent ?? { at: Date.now() }), sequence: found.sequence, consensusAt: found.consensusAt, consensusTimestamp: found.consensusTimestamp };
       await persist(done);
       return done;
     }
@@ -140,7 +163,7 @@ export async function submitOnce(
   const next: SubmitIntent = { at: Date.now() };
   await persist(next);
   const s = await hcs.submit(topicId, m);
-  const done = { ...next, sequence: s.sequence, consensusAt: s.consensusAt, txId: s.txId, feeTinybar: s.feeTinybar.toString() };
+  const done = { ...next, sequence: s.sequence, consensusAt: s.consensusAt, txId: s.txId, feeTinybar: s.feeTinybar?.toString() };
   await persist(done);
   return done;
 }

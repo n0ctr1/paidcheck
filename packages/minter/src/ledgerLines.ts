@@ -35,16 +35,6 @@ export function fundingLine(job: MintJob, key: string, prices: Prices): LedgerEn
   };
 }
 
-/** Sum of the HCS fees this job has paid so far, as one cost line (its own fee is not included). */
-export function hcsFeeLine(job: MintJob, stage: string, prices: Prices): LedgerEntry | null {
-  const tinybar = Object.values(job.hcs).reduce((acc, i) => acc + BigInt(i.feeTinybar ?? "0"), 0n);
-  if (tinybar === 0n) return null;
-  return {
-    v: 1, k: `${job.id}:cost:hcs:${stage}`, t: "cost", tag: "operational", item: `hcs.fees:${stage}`,
-    amt: (Number(tinybar) / 1e8).toString(), unit: "HBAR", usd: toUsd(tinybar, 8, prices.hbar.usd), px: prices.hbar, job: job.id,
-  };
-}
-
 /** Writes ledger lines at most once each (idempotency key + mirror reconciliation). */
 export async function writeLines(ctx: MinterContext, job: MintJob, lines: LedgerEntry[]) {
   for (const line of lines) {

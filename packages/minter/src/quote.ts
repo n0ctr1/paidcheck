@@ -24,7 +24,8 @@ export const GAS_BOOTSTRAP: Record<string, bigint> = {
 /** HCS submissions in one mint: revenue, ~8 cost/funding lines, 2 HCS fee lines, verdict, refund headroom. */
 const HCS_MESSAGES_PER_MINT = 13n;
 /** ConsensusSubmitMessage is ~$0.0001; bootstrap in tinybar until a fee is measured. */
-const HCS_FEE_TINYBAR_BOOTSTRAP = 200_000n;
+/** Largest HCS submit fee measured on testnet (a ~650-byte message), Dec 2026. */
+const HCS_FEE_TINYBAR_BOOTSTRAP = 1_100_000n;
 
 const QUOTED_KEYS = [...MINT_TX_KEYS, "sepolia.finalize"] as const;
 

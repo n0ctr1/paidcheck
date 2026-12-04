@@ -16,7 +16,7 @@ import type { MinterContext } from "./context.js";
 import { MintInputError } from "./errors.js";
 import { sendOnce } from "./txlog.js";
 import { expectedRecords, recordCalls, registrationFile } from "./records.js";
-import { currentPrices, fundingLine, gasLine, hcsFeeLine, writeLines } from "./ledgerLines.js";
+import { currentPrices, fundingLine, gasLine, writeLines } from "./ledgerLines.js";
 import type { MintJob } from "./types.js";
 
 const registry = ERC8004_TESTNET.identityRegistry;
@@ -137,8 +137,7 @@ export async function mintSteps(ctx: MinterContext, job: MintJob): Promise<void>
   const lines = MINT_TX_KEYS.filter((k) => job.txs[k]).map((k) => gasLine(job, k, prices));
   if (job.txs["hedera.fundSeller"]) lines.push(gasLine(job, "hedera.fundSeller", prices), fundingLine(job, "hedera.fundSeller", prices));
   await writeLines(ctx, job, lines);
-  const hcsLine = hcsFeeLine(job, "mint", prices);
-  if (hcsLine) await writeLines(ctx, job, [hcsLine]);
+  // HCS fees are booked by the API's fee book (packages/api/src/fees.ts), once each.
 }
 
 /** "set" once the seller's setAgentWallet is on chain; "expired" past the deadline. */

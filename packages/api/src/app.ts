@@ -27,6 +27,7 @@ import { HEDERA_TESTNET_CHAIN_ID } from "@paidcheck/hedera";
 import { CHECK_PRICE_ATOMIC, CheckStore, afterCheckSettled, checkContextFrom, checkHandler, writeCheckRevenue, type CheckRecord } from "./check.js";
 import { mountFixtures, type FixtureConfig } from "@paidcheck/fixtures";
 import { mountPublic } from "./public.js";
+import { FeeBook } from "./fees.js";
 import { formatUnits } from "@paidcheck/ledger";
 import { SerialQueue } from "./queue.js";
 import { RateLimiter, clientIp, rateLimit } from "./ratelimit.js";
@@ -49,6 +50,8 @@ export interface AppOptions {
   checkCtx?: CheckContext;
   /** Where paid checks are persisted until their revenue line is written. */
   checksDir?: string;
+  /** State of the HCS fee book (data/hcs-fees.json). */
+  feesFile?: string;
   /** Demo fixtures (honest seller and impostor), when their identity exists. */
   fixtures?: FixtureConfig;
   /** Public origin of the API and paidcheck's own identity, for GET /public/state. */
@@ -102,6 +105,11 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
   };
 
   const checks = new CheckStore(opts.checksDir ?? process.env.CHECKS_DIR?.trim() ?? "data/checks");
+  const jobIntents = async () => (await ctx.store.list()).flatMap((j) => Object.values(j.hcs));
+  const fees = new FeeBook(opts.feesFile ?? process.env.HCS_FEES_FILE?.trim() ?? "data/hcs-fees.json", ctx, {
+    messages: async () => [...(await jobIntents()), ...(await checks.all()).flatMap((r) => Object.values(r.hcs))],
+    bookedBefore: jobIntents,
+  });
 
   /** Resume every unfinished paid job; check waiting jobs for the seller's setAgentWallet. */
   const sweep = async () => {
@@ -109,6 +117,7 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
     for (const r of await checks.pending()) {
       if (r.payment.settledTx) await writeCheckRevenue(ctx, checks, r).catch((e) => console.error(`check ${r.id}: ${errorMessage(e)}`));
     }
+    await fees.run().catch((e) => console.error(`hcs fees: ${errorMessage(e)}`));
   };
 
   const ipLimit = new RateLimiter(opts.quotesPerMinute ?? 10);
@@ -339,5 +348,5 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
     return c.json({ status: "settling" }, 200);
   });
 
-  return { app, sweep, kick };
+  return { app, sweep, kick, fees };
 }
