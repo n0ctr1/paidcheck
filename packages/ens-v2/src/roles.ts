@@ -63,3 +63,13 @@ export const NAME_OWNER_ROLES =
   RegistryRoles.SET_RESOLVER |
   admin(RegistryRoles.SET_RESOLVER) |
   RegistryRoles.CAN_TRANSFER_ADMIN;
+
+/**
+ * Registry roles for a subname owned by a seller: none.
+ * The seller holds the token but cannot setResolver, setSubregistry, renew, unregister or
+ * transfer it (transfers need ROLE_CAN_TRANSFER_ADMIN on the token, PermissionedRegistry._update).
+ * paidcheck keeps control through its root roles on the UserRegistry. This matters because
+ * resolver roles are per key, not per name: the binding is only safe while the name keeps
+ * pointing at the resolver instance paidcheck deployed for it.
+ */
+export const SELLER_NAME_ROLES = 0n;
