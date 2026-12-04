@@ -1,4 +1,4 @@
-import { recoverTypedDataAddress, isAddressEqual } from "viem";
+import { isAddress, isAddressEqual, isHex, recoverTypedDataAddress } from "viem";
 import { consentDomain, consentTypes, namehash } from "@paidcheck/ens-v2";
 import { HEDERA_TESTNET_CHAIN_ID, canBeAgentWallet, getMirrorAccount } from "@paidcheck/hedera";
 import type { MintInput } from "./types.js";
@@ -8,11 +8,23 @@ export { MintInputError };
 
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$/;
 
+/** Shape of an untrusted request body, without network access. */
+export function assertMintInput(x: unknown): asserts x is MintInput {
+  const i = x as Partial<MintInput> | null;
+  if (!i || typeof i !== "object") throw new MintInputError("body must be a JSON object");
+  if (typeof i.label !== "string" || !LABEL.test(i.label)) throw new MintInputError("label must be 3-63 chars of a-z, 0-9 and inner hyphens");
+  if (typeof i.seller?.accountId !== "string" || !/^0\.0\.\d+$/.test(i.seller.accountId)) throw new MintInputError("seller.accountId must be 0.0.x");
+  if (typeof i.seller.evm !== "string" || !isAddress(i.seller.evm)) throw new MintInputError("seller.evm must be an address");
+  if (typeof i.endpoint !== "string" || !/^https:\/\/[^\s]+$/.test(i.endpoint) || i.endpoint.length > 300) throw new MintInputError("endpoint must be an https URL");
+  if (typeof i.agentContext !== "string" || i.agentContext.length === 0 || i.agentContext.length > 2000) throw new MintInputError("agentContext must be 1-2000 chars");
+  if (typeof i.consent?.expiresAt !== "string" || !/^\d{1,12}$/.test(i.consent.expiresAt) || !isHex(i.consent.signature)) {
+    throw new MintInputError("consent must be { expiresAt, signature }");
+  }
+}
+
 /** Checks everything that can be checked before spending gas. */
 export async function validateInput(input: MintInput, parentName: string, recordsChainId: number, mirrorUrl: string) {
-  if (!LABEL.test(input.label)) throw new MintInputError("label must be 3-63 chars of a-z, 0-9 and inner hyphens");
-  if (!/^https:\/\/[^\s]+$/.test(input.endpoint)) throw new MintInputError("endpoint must be an https URL");
-  if (input.agentContext.length === 0 || input.agentContext.length > 2000) throw new MintInputError("agentContext must be 1-2000 chars");
+  assertMintInput(input);
 
   const acct = await getMirrorAccount(mirrorUrl, input.seller.accountId);
   if (!acct) throw new MintInputError(`seller account ${input.seller.accountId} not found`);

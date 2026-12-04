@@ -7,6 +7,7 @@ import { ExactHederaScheme } from "@x402/hedera/exact/server";
 import {
   JobStore,
   MintInputError,
+  assertMintInput,
   assertNameAvailable,
   errorMessage,
   paymentOutcome,
@@ -95,9 +96,14 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
   app.post(
     "/mint/prepare",
     rateLimit(ipLimit, clientIp),
-    rateLimit(sellerLimit, async (c) => String(((await c.req.json()) as MintInput).seller?.accountId)),
+    rateLimit(sellerLimit, async (c) => String(((await c.req.json().catch(() => ({}))) as MintInput).seller?.accountId)),
     async (c) => {
-      const input = (await c.req.json()) as MintInput;
+      const input = (await c.req.json().catch(() => null)) as MintInput;
+      try {
+        assertMintInput(input);
+      } catch (e) {
+        return c.json({ error: errorMessage(e) }, 400);
+      }
       const name = `${input.label}.${ctx.parentName}`;
       let job = await ctx.store.create(name, input);
       try {

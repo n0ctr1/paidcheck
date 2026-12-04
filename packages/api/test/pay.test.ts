@@ -19,8 +19,8 @@ import { createApp } from "../src/app.js";
 
 const PAYER = "0.0.12345";
 const input: MintInput = {
-  label: "t", seller: { accountId: PAYER, evm: "0x2FE40599728586D9044d5A7388c202e9D7A0905E" },
-  agentContext: "x", endpoint: "https://x.example", consent: { expiresAt: "0", signature: "0x" },
+  label: "tst", seller: { accountId: PAYER, evm: "0x2FE40599728586D9044d5A7388c202e9D7A0905E" },
+  agentContext: "x", endpoint: "https://x.example", consent: { expiresAt: "0", signature: "0x00" },
 };
 
 function fakeFacilitator(settleOk = true) {
@@ -114,7 +114,7 @@ describe("/mint quote and payment", () => {
 
   it("refuses payment for an expired quote or a taken name before verify", async () => {
     let taken = false;
-    const t = await setup({ check: async () => { if (taken) throw new MintInputError("t.paidcheck.eth is already registered"); } });
+    const t = await setup({ check: async () => { if (taken) throw new MintInputError("tst.paidcheck.eth is already registered"); } });
     const { body } = await t.quote();
     const job = (await t.store.get(body.id))!;
     job.quote!.expiresAt = new Date(Date.now() - 1000).toISOString();
@@ -125,6 +125,12 @@ describe("/mint quote and payment", () => {
     taken = true;
     expect((await t.pay(`http://localhost/mint/${body.id}/pay`, { method: "POST" })).status).toBe(409);
     expect(t.facilitator.calls.verify).toBe(0);
+  });
+
+  it("rejects a malformed quote request with 400", async () => {
+    const t = await setup();
+    const res = await t.app.request("/mint/prepare", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ label: "x" }) });
+    expect(res.status).toBe(400);
   });
 
   it("rate-limits quotes", async () => {
