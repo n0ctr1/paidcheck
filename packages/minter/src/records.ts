@@ -17,6 +17,9 @@ import { HEDERA_TESTNET_CHAIN_ID, entityEvmAddress } from "@paidcheck/hedera";
 import type { MintInput } from "./types.js";
 
 
+/** CAIP-2 network of the payee bound at mint time (x402 on Hedera testnet). */
+export const PAYEE_NETWORK = "hedera:testnet";
+
 /** Text key paidcheck keeps for itself: "<topicId>@<sequence>" of the latest verdict. */
 export const BOUND_KEY = "paidcheck:bound";
 /** ENSIP-26 keys the seller may edit itself after the mint. */
@@ -81,6 +84,10 @@ export function registrationFile(name: string, input: MintInput, agentId: bigint
     description: `Agent bound to ${name} by paidcheck`,
     services: [
       { name: "web", endpoint: input.endpoint },
+      // ERC-8478 section 6: "A seller that uses a delegation MUST list the delegated payee (its
+      // network and payTo)" in its registration file, under its x402 service. The delegation
+      // itself is signed after setAgentWallet and arrives in the 402 answer.
+      { name: "x402", endpoint: input.endpoint, payees: [{ network: PAYEE_NETWORK, payTo: input.seller.accountId }] },
       { name: "ENS", endpoint: name },
     ],
     registrations: [{ agentId: Number(agentId), agentRegistry: agentRegistryId(HEDERA_TESTNET_CHAIN_ID, ERC8004_TESTNET.identityRegistry) }],

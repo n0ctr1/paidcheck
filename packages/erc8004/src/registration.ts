@@ -8,10 +8,19 @@
  */
 export const REGISTRATION_TYPE = "https://eips.ethereum.org/EIPS/eip-8004#registration-v1";
 
+/** ERC-8478 section 6: a payee the seller may be paid at (CAIP-2 network + payTo). */
+export interface Payee {
+  network: string;
+  payTo: string;
+  delegation?: { message: Record<string, string>; signature: string };
+}
+
 export interface Service {
   name: string;
   endpoint: string;
   version?: string;
+  /** ERC-8478 section 6, on the x402 service. */
+  payees?: Payee[];
 }
 
 export interface Registration {

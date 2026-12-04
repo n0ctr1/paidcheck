@@ -113,4 +113,16 @@ export interface MintJob {
   failures?: JobFailure[];
   awaitingSince?: string;
   refund?: RefundState;
+  /**
+   * ERC-8478 payee delegation signed by the seller's agent wallet after setAgentWallet and
+   * checked by paidcheck (strict outcome verified-delegation) before it is kept. The seller
+   * serves it in extra.erc8004.delegation of its 402 answers.
+   */
+  delegation?: {
+    value: { message: Record<string, string>; signature: `0x${string}` };
+    validUntil: string;
+    checkedAt: string;
+    /** "<caip2>@<block>" reads the check was made at. */
+    readAt: string[];
+  };
 }
