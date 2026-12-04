@@ -14,7 +14,9 @@
     "test:integration": "vitest run --project integration",
     "m0:spike": "tsx scripts/m0-spike.ts",
     "m1:agent": "tsx scripts/m1-agent.ts",
-    "ledger:init": "tsx scripts/ledger-init.ts"
+    "ledger:init": "tsx scripts/ledger-init.ts",
+    "api": "tsx packages/api/src/main.ts",
+    "bindkit": "tsx packages/bindkit/src/cli.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
