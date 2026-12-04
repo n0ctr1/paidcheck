@@ -11,3 +11,5 @@ export { universalResolverV2Abi } from "./abis/UniversalResolverV2.js";
 export { mockUSDCAbi as mockUsdcAbi } from "./abis/MockUSDC.js";
 export * from "./erc7930.js";
 export * from "./ensip25.js";
+export * from "./ensip28.js";
+export * from "./ensip31.js";
