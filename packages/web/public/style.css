@@ -65,7 +65,11 @@ code { font: .92em var(--mono); }
 .cheque .line { border-bottom: 1px solid var(--ink); padding: 6px 0 4px; font: 16px/1.3 var(--mono); overflow-wrap: anywhere; }
 .cheque .payee { font-size: 21px; }
 .cheque .amount { border: 1px solid var(--ink); padding: 8px 14px; font: 16px var(--mono); white-space: nowrap; }
-.cheque .micr { margin-top: 22px; padding-right: 190px; font: 13px/1.5 var(--mono); letter-spacing: .1em; color: #3a372f; }
+.cheque .micr { margin: 22px 0 0; padding-right: 190px; display: grid; grid-template-columns: max-content 1fr; gap: 5px 18px; font: 13px/1.4 var(--mono); color: #3a372f; }
+.cheque .micr dt { color: #6b665b; text-transform: uppercase; font-size: 11px; letter-spacing: .1em; padding-top: 2px; }
+.cheque .micr dd { margin: 0; overflow-wrap: anywhere; }
+.cheque .micr .ok { color: var(--ok); }
+.cheque .micr .bad { color: var(--bad); }
 .cheque .src { padding-right: 190px; }
 .cheque.forged .acct { text-decoration: line-through; text-decoration-color: var(--bad); text-decoration-thickness: 2px; }
 .stamp { position: absolute; right: 34px; bottom: 16px; transform: rotate(-8deg); border: 3px solid currentColor; padding: 6px 14px 4px;

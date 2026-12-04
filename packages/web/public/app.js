@@ -74,22 +74,23 @@
   }
 
   // ---- 02: cheques with stamps from the live reports ----
-  const ensChecks = (r) => {
-    const c = r.ens && r.ens.checks;
-    if (!c) return "ens not read";
-    const fails = Object.entries(c).filter(([, v]) => v !== "pass").map(([k, v]) => `${k} ${v}`);
-    return fails.length ? `ens ${fails.join(" ")}` : `ens ${Object.keys(c).join(" ")} pass`;
-  };
   function cheque(kase, usdc, forged) {
     const r = kase.report;
     if (!r) return el("div", { class: "cheque" }, el("p", { class: "wait" }, `${kase.url}: ${kase.error || "not read"}`));
     const id = r.identity || {};
-    const micr = [
-      `erc8478 ${r.outcomes.erc8478}`,
-      `hedera ${r.outcomes.hedera}`,
-      ensChecks(r),
-      r.readAt.map((x) => `${x.chain}@${x.block}`).join(" "),
-    ].join("  ⑆  ");
+    const CHAINS = { "eip155:296": "Hedera", "eip155:11155111": "Sepolia" };
+    const good = (v) => /^(verified|ens-verified)|pass$/.test(v);
+    const bad = (v) => /(invalid|mismatch|fail)/.test(v);
+    const val = (v) => el("span", { class: good(v) ? "ok" : bad(v) ? "bad" : "" }, v);
+    const c = (r.ens && r.ens.checks) || {};
+    const ensFails = Object.entries(c).filter(([, v]) => v !== "pass").map(([k, v]) => `${k} ${v}`);
+    const rows = [
+      ["ERC-8478", val(r.outcomes.erc8478)],
+      ["Hedera acct", val(r.outcomes.hedera)],
+      ["ENS", r.ens ? val(ensFails.length ? ensFails.join(", ") : `${Object.keys(c).join(" ")} pass`) : val("not read")],
+      ...r.readAt.map((x) => [`${CHAINS[x.chain] || x.chain} block`, `#${x.block}`]),
+    ];
+    const micr = el("dl", { class: "micr" }, rows.map(([k, v]) => [el("dt", {}, k), el("dd", {}, v)]));
     return el("div", { class: `cheque${forged ? " forged" : ""}` },
       el("div", { class: `stamp ${r.tier}` }, r.tier),
       el("div", { class: "row" },
@@ -97,9 +98,9 @@
         el("div", { class: "amount" }, amountOf(kase.requirement, usdc))),
       el("div", { class: "two" },
         el("div", {}, el("div", { class: "label" }, `payTo · ${r.network}`), el("div", { class: "line acct" }, r.payTo)),
-        el("div", {}, el("div", { class: "label" }, "Identity"),
-          el("div", { class: "line" }, id.agentId ? `ERC-8004 #${id.agentId}` : "none", id.agentWallet ? ` · wallet ${short(id.agentWallet)}` : ""))),
-      el("div", { class: "micr" }, micr),
+        el("div", {}, el("div", { class: "label" }, "ERC-8004 · agent wallet"),
+          el("div", { class: "line" }, id.agentId ? `#${id.agentId}` : "none", id.agentWallet ? ` · ${short(id.agentWallet)}` : ""))),
+      micr,
       el("div", { class: "caption src" }, link(kase.url, new URL(kase.url).pathname)));
   }
   function renderCheques(state) {
