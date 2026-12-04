@@ -19,10 +19,11 @@
   const link = (href, text) => el("a", { href, target: "_blank", rel: "noopener" }, text);
   const short = (s, a = 6, b = 4) => (s && s.length > a + b + 1 ? `${s.slice(0, a)}…${s.slice(-b)}` : s || "");
   const fill = (key, text) => document.querySelectorAll(`[data-k="${key}"]`).forEach((n) => (n.textContent = text));
-  const trim = (s) => (String(s).includes(".") ? String(Number(Number(s).toPrecision(4))) : String(s));
+  const trim = (s) => Number(s).toLocaleString("en-US", { maximumSignificantDigits: 4, maximumFractionDigits: 18 });
   const usd = (s) => {
     const n = Number(s);
-    return `${n < 0 ? "-" : ""}$${Math.abs(n).toFixed(n !== 0 && Math.abs(n) < 0.01 ? 4 : 2)}`;
+    const digits = n !== 0 && Math.abs(n) < 0.01 ? Math.abs(n).toFixed(4).replace(/0+$/, "") : Math.abs(n).toFixed(2);
+    return `${n < 0 ? "-" : ""}$${digits}`;
   };
 
   /** A ledger / payment reference to the right explorer. */
@@ -115,7 +116,7 @@
   function watchCell(w) {
     if (!w) return el("span", { class: "dim" }, "not yet");
     const last = w.last;
-    const seen = last ? (last.ok ? `${last.tier} ${new Date(last.at).toLocaleTimeString()}` : "endpoint not read") : "";
+    const seen = last ? (last.ok ? `checked ${new Date(last.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "endpoint not read") : "";
     const change = w.history && w.history.length ? w.history[w.history.length - 1] : null;
     return [
       el("span", { class: `tag ${w.state === "bound" ? "real" : "fixture"}` }, w.state),
