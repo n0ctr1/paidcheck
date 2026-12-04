@@ -4,6 +4,7 @@
  * size-capped, time-limited, parsed as JSON and never interpreted further.
  */
 import type { Reads } from "@paidcheck/binding";
+import { assertPublicHttps } from "./net.js";
 
 const MAX_BYTES = 256_000;
 
@@ -18,7 +19,8 @@ export async function fetchRegistrationFile(uri: string, timeoutMs = 8_000): Pro
       ? `${(process.env.IPFS_GATEWAY ?? "https://ipfs.io/ipfs/").replace(/\/?$/, "/")}${uri.slice(7)}`
       : uri;
     if (!/^https:\/\//.test(url)) throw new Error("unsupported agentURI scheme");
-    const res = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(timeoutMs) });
+    await assertPublicHttps(url);
+    const res = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(timeoutMs) });
     if (!res.ok) throw new Error(`registration file HTTP ${res.status}`);
     text = await res.text();
   }

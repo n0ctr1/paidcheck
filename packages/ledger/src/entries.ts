@@ -53,7 +53,27 @@ export interface VerdictEntry {
   job?: string;
 }
 
-export type HcsMessage = LedgerEntry | VerdictEntry;
+/** One paid /check: what was checked, the outcomes and the blocks they were read at. */
+export interface CheckEntry {
+  v: 1;
+  k: string;
+  t: "check";
+  tier: "bound" | "unbound" | "mismatch" | "not-read";
+  /** erc8478 / hedera / ens outcomes. */
+  o: [string, string, string];
+  resource: string;
+  network: string;
+  payTo: string;
+  /** "eip155:<chain>:<registry>#<agentId>", when an identity was named. */
+  agent?: string;
+  ens?: string;
+  /** "<caip2>@<block>" for each chain read. */
+  at: string[];
+  /** Payment transaction of the check. */
+  ref: string;
+}
+
+export type HcsMessage = LedgerEntry | VerdictEntry | CheckEntry;
 
 export function encodeMessage(m: HcsMessage): string {
   const s = JSON.stringify(m);

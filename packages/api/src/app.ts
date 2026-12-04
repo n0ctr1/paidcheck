@@ -20,6 +20,8 @@ import {
   type MintJob,
   type MinterContext,
 } from "@paidcheck/minter";
+import type { CheckContext } from "@paidcheck/readers";
+import { CHECK_PRICE_ATOMIC, CheckStore, afterCheckSettled, checkContextFrom, checkHandler, writeCheckRevenue, type CheckRecord } from "./check.js";
 import { SerialQueue } from "./queue.js";
 import { RateLimiter, clientIp, rateLimit } from "./ratelimit.js";
 
@@ -37,6 +39,10 @@ export interface AppOptions {
   /** Override pre-payment checks of the name and seller (tests). */
   checkFn?: (ctx: MinterContext, job: MintJob) => Promise<void>;
   quotesPerMinute?: number;
+  /** Override the chain readers of /check (tests). */
+  checkCtx?: CheckContext;
+  /** Where paid checks are persisted until their revenue line is written. */
+  checksDir?: string;
 }
 
 export function publicJob(job: MintJob) {
@@ -81,9 +87,14 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
       .finally(() => running.delete(id));
   };
 
+  const checks = new CheckStore(opts.checksDir ?? process.env.CHECKS_DIR?.trim() ?? "data/checks");
+
   /** Resume every unfinished paid job; check waiting jobs for the seller's setAgentWallet. */
   const sweep = async () => {
     for (const job of await ctx.store.list()) if (ACTIVE.has(job.status)) kick(job.id);
+    for (const r of await checks.pending()) {
+      if (r.payment.settledTx) await writeCheckRevenue(ctx, checks, r).catch((e) => console.error(`check ${r.id}: ${errorMessage(e)}`));
+    }
   };
 
   const ipLimit = new RateLimiter(opts.quotesPerMinute ?? 10);
@@ -211,11 +222,39 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
         description: "paidcheck /mint: bind an agent's payee to its ENS name",
         mimeType: "application/json",
       },
+      "POST /check": {
+        accepts: {
+          scheme: "exact",
+          network: NETWORK,
+          payTo: ctx.operatorAccountId,
+          maxTimeoutSeconds: 60,
+          price: { amount: CHECK_PRICE_ATOMIC.toString(), asset: ctx.usdcTokenId },
+        },
+        description: "paidcheck /check: is this x402 payTo the agent's? ERC-8478 + ENS + Hedera profile",
+        mimeType: "application/json",
+      },
     },
     server,
   );
 
   app.use("/mint/:id/pay", guard, bookkeeping, paid);
+
+  /** After x402 settled: verdicts to HCS, hcsRef added to each report, revenue queued. */
+  const checkBookkeeping: MiddlewareHandler = async (c, next) => {
+    await next();
+    const record = c.get("checkRecord" as never) as CheckRecord | undefined;
+    const header = c.res.headers.get("PAYMENT-RESPONSE") ?? c.res.headers.get("X-PAYMENT-RESPONSE");
+    const settle = header ? decodePaymentResponseHeader(header) : null;
+    if (!record || c.res.status >= 300 || !settle?.success) return;
+    const refs = await afterCheckSettled(ctx, checks, record, settle.transaction).catch((e) => {
+      console.error(`check ${record.id}: ${errorMessage(e)}`);
+      return [] as string[];
+    });
+    const reports = record.reports.map((r, i) => ({ ...r, hcsRef: refs[i] ?? null }));
+    c.res = new Response(JSON.stringify({ reports, payment: settle.transaction }), { status: 200, headers: c.res.headers });
+  };
+  app.use("/check", checkBookkeeping, paid);
+  app.post("/check", checkHandler(ctx, () => opts.checkCtx ?? checkContextFrom(ctx)));
 
   /** Runs between verify and settle: records which payment this is, does no work. */
   app.post("/mint/:id/pay", async (c) => {

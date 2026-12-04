@@ -3,6 +3,7 @@
  * (resource.url and accepts[]), treated as untrusted data.
  */
 import type { PaymentRequirement } from "@paidcheck/binding";
+import { assertPublicHttps } from "./net.js";
 
 export interface PaymentRequired {
   /** resource.url, or the URL the payer requested when the answer has none. */
@@ -41,6 +42,7 @@ export function parsePaymentRequired(body: unknown, requestedUrl?: string): Paym
  * also put them in the body. Fetches `url` without paying and returns the parsed answer.
  */
 export async function fetchPaymentRequired(url: string, timeoutMs = 8_000): Promise<PaymentRequired> {
+  await assertPublicHttps(url);
   const res = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(timeoutMs) });
   if (res.status !== 402) throw new X402ParseError(`${url} answered ${res.status}, not 402`);
   const header = res.headers.get("payment-required");
