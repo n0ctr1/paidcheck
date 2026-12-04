@@ -1,0 +1,78 @@
+/**
+ * Ledger and verdict messages written to HCS. Kept compact: an HCS message chunk is at most
+ * 1024 bytes. Every message carries an idempotency key `k`, so a retry can first look the
+ * key up on the mirror node instead of writing a second copy.
+ */
+export type LedgerType = "revenue" | "cost" | "funding" | "seed";
+/** fixture = payments from paidcheck's own test sellers, never counted as revenue. */
+export type LedgerTag = "real" | "fixture" | "seed" | "operational";
+
+export interface PriceRef {
+  /** e.g. "chainlink:sepolia:ETH/USD@0x694A...", "hedera:mirror:exchangerate" */
+  src: string;
+  usd: string;
+  at: string;
+}
+
+export interface LedgerEntry {
+  v: 1;
+  k: string;
+  t: LedgerType;
+  tag: LedgerTag;
+  /** What the line is for, e.g. "mint", "sepolia.gas:deploy-resolver", "hcs.fee:verdict". */
+  item: string;
+  amt: string;
+  unit: "ETH" | "HBAR" | "USDC";
+  usd: string;
+  px?: PriceRef;
+  job?: string;
+  /** Transaction hash / Hedera transaction id backing the line. */
+  ref?: string;
+  /** Counterparty account for revenue lines. */
+  from?: string;
+}
+
+export interface VerdictEntry {
+  v: 1;
+  k: string;
+  t: "verdict";
+  verdict: "bound" | "unbound";
+  reason?: string;
+  name: string;
+  resolver: string;
+  /** "eip155:296:<registry>#<agentId>" */
+  agent: string;
+  wallet: string;
+  payTo: string;
+  checks: Record<string, boolean>;
+  blocks: { sepolia: string; hedera: string };
+  job?: string;
+}
+
+export type HcsMessage = LedgerEntry | VerdictEntry;
+
+export function encodeMessage(m: HcsMessage): string {
+  const s = JSON.stringify(m);
+  if (Buffer.byteLength(s, "utf8") > 1024) throw new Error(`HCS message too large (${s.length} bytes): ${m.k}`);
+  return s;
+}
+
+/** Fixed-point decimal string from an integer amount and its decimals, trailing zeros trimmed. */
+export function formatUnits(value: bigint, decimals: number): string {
+  const neg = value < 0n;
+  const v = neg ? -value : value;
+  const base = 10n ** BigInt(decimals);
+  const frac = (v % base).toString().padStart(decimals, "0").replace(/0+$/, "");
+  return `${neg ? "-" : ""}${v / base}${frac ? `.${frac}` : ""}`;
+}
+
+/** USD value of `amount` (with `decimals`) at `usdPerUnit` (decimal string), rounded up to 1e-6. */
+export function toUsd(amount: bigint, decimals: number, usdPerUnit: string): string {
+  const [i, f = ""] = usdPerUnit.split(".");
+  const pxScale = f.length;
+  const px = BigInt(`${i}${f}`);
+  const num = amount * px * 1_000_000n;
+  const den = 10n ** BigInt(decimals + pxScale);
+  const micro = (num + den - 1n) / den;
+  return formatUnits(micro, 6);
+}
