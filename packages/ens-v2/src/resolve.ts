@@ -8,7 +8,7 @@ import {
   type PublicClient,
   type Transport,
 } from "viem";
-import { SEPOLIA_ENS_V2 as A, dnsEncode, namehash, universalResolverV2Abi } from "@paidcheck/ens-v2";
+import { SEPOLIA_ENS_V2 as A, dnsEncode, namehash, universalResolverV2Abi } from "./index.js";
 
 const profileAbi = parseAbi([
   "function text(bytes32 node, string key) view returns (string)",

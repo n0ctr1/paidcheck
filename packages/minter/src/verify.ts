@@ -14,7 +14,7 @@ import {
 import { ERC8004_TESTNET, decodeDataUri, ensNameOf, identityRegistryAbi } from "@paidcheck/erc8004";
 import { HEDERA_TESTNET_CHAIN_ID, getMirrorAccount } from "@paidcheck/hedera";
 import type { MinterContext } from "./context.js";
-import { findResolver, resolveData, resolveText } from "./ens.js";
+import { findResolver, resolveData, resolveText } from "@paidcheck/ens-v2";
 import { expectedRecords } from "./records.js";
 import type { MintJob } from "./types.js";
 

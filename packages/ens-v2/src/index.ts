@@ -13,3 +13,4 @@ export * from "./erc7930.js";
 export * from "./ensip25.js";
 export * from "./ensip28.js";
 export * from "./ensip31.js";
+export * from "./resolve.js";

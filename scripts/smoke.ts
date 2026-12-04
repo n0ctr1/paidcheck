@@ -11,7 +11,7 @@
 import "dotenv/config";
 import { createPublicClient, http } from "viem";
 import { sepolia } from "viem/chains";
-import { resolveText } from "../packages/minter/src/ens.js";
+import { resolveText } from "@paidcheck/ens-v2";
 
 const [base, name] = process.argv.slice(2);
 if (!base) {

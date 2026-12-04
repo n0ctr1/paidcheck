@@ -20,7 +20,7 @@ import { ERC8004_TESTNET, decodeDataUri, identityRegistryAbi, type Eip712Domain 
 import { HEDERA_TESTNET_CHAIN_ID, HEDERA_TESTNET_USDC, canBeAgentWallet, getMirrorAccount } from "@paidcheck/hedera";
 import { agentWalletDeadline, signAgentWallet, signOwnedAccountConsent } from "@paidcheck/bindkit";
 import { expectedRecords, recordCalls, registrationFile, type ExpectedRecords, type MintInput } from "@paidcheck/minter";
-import { resolveData, resolveText } from "../packages/minter/src/ens.js";
+import { resolveData, resolveText } from "@paidcheck/ens-v2";
 import { loadSepolia, confirm } from "./lib/sepolia.js";
 import { loadHedera, confirmHedera } from "./lib/hedera.js";
 import { findResolver } from "./lib/ens.js";
