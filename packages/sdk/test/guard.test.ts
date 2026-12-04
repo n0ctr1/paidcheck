@@ -39,7 +39,7 @@ function report(over: Partial<PaidcheckReport> = {}): PaidcheckReport {
   };
 }
 
-function buyer(r: PaidcheckReport | Error, unbound?: "allow") {
+function buyer(r: PaidcheckReport | Error, unbound?: "allow", api?: string) {
   const s = seller();
   const decisions: Decision[] = [];
   const checked: unknown[] = [];
@@ -51,7 +51,7 @@ function buyer(r: PaidcheckReport | Error, unbound?: "allow") {
   const client = x402Client.fromConfig({
     schemes: [{ network: "hedera:testnet", client: new ClientScheme(createClientHederaSigner("0.0.9", PrivateKey.generateECDSA(), { network: "hedera:testnet" })) }],
   });
-  withPaidcheck(client, { checkFetch, unbound, onDecision: (d) => decisions.push(d) });
+  withPaidcheck(client, { checkFetch, unbound, api, onDecision: (d) => decisions.push(d) });
   return { pay: wrapFetchWithPayment(s.local, client), calls: s.calls, decisions, checked };
 }
 
@@ -82,6 +82,12 @@ describe("withPaidcheck", () => {
     const down = buyer(new Error("network down"));
     await expect(down.pay("http://localhost/weather")).rejects.toThrow(/not-read/);
     expect(down.calls.verify).toBe(0);
+  });
+
+  it("a seller on paidcheck's own origin is still checked; only /check itself is skipped", async () => {
+    const b = buyer(report({ outcomes: { erc8478: "invalid-delegation", hedera: "alias-mismatch", ens: "ens-mismatch" } }), undefined, "http://localhost");
+    await expect(b.pay("http://localhost/weather")).rejects.toThrow(/mismatch/);
+    expect(b.checked).toHaveLength(1);
   });
 
   it("unbound follows the buyer's policy and is recorded", async () => {

@@ -75,14 +75,23 @@ export function decide(report: PaidcheckReport | null, opts: Pick<PaidcheckOptio
   return { ...base, tier, outcomes: report.outcomes, pay, reason };
 }
 
-const isPaidcheck = (url: string | undefined, api: string) => !!url && url.startsWith(`${api.replace(/\/$/, "")}/`);
+/** Only the payment for /check itself skips the guard; anything else on the same origin is checked. */
+const isCheckCall = (url: string | undefined, api: string) => {
+  if (!url) return false;
+  try {
+    const u = new URL(url);
+    return `${u.origin}${u.pathname}`.replace(/\/$/, "") === `${api.replace(/\/$/, "")}/check`;
+  } catch {
+    return false;
+  }
+};
 
-/** Registers the guard on an x402 client; payments to paidcheck itself are not checked. */
+/** Registers the guard on an x402 client; only payments for paidcheck's /check are not checked. */
 export function withPaidcheck<C extends x402Client>(client: C, opts: PaidcheckOptions): C {
   const api = opts.api ?? DEFAULT_API;
   client.onBeforePaymentCreation(async ({ paymentRequired, selectedRequirements }) => {
     const resourceUrl = (paymentRequired as { resource?: { url?: string } }).resource?.url;
-    if (isPaidcheck(resourceUrl, api)) return;
+    if (isCheckCall(resourceUrl, api)) return;
     let report: PaidcheckReport | null = null;
     let why = "";
     try {
