@@ -62,12 +62,12 @@ const post = (b: unknown) => ({ method: "POST", headers: { "content-type": "appl
 const flush = () => new Promise((r) => setTimeout(r, 50));
 
 describe("/check", () => {
-  it("asks for $0.001 in USDC to the operator before any work", async () => {
+  it("asks for $0.005 in USDC to the operator before any work", async () => {
     const t = await setup();
     const res = await t.app.request("/check", post(body));
     expect(res.status).toBe(402);
     const req = JSON.parse(Buffer.from(res.headers.get("payment-required")!, "base64").toString("utf8"));
-    expect(req.accepts[0]).toMatchObject({ network: "hedera:testnet", asset: "0.0.429274", amount: "1000", payTo: "0.0.10398276" });
+    expect(req.accepts[0]).toMatchObject({ network: "hedera:testnet", asset: "0.0.429274", amount: "5000", payTo: "0.0.10398276" });
     expect(t.calls).toEqual({ verify: 0, settle: 0 });
   });
 

@@ -1,5 +1,5 @@
 /**
- * POST /check: paid payee check of one x402 payment requirement ($0.001 by default).
+ * POST /check: paid payee check of one x402 payment requirement ($0.005 by default).
  *
  * Body: { "resourceUrl": "...", "requirement": <one accepts entry> }
  *    or { "url": "https://seller/resource" } to let paidcheck fetch the seller's 402 itself
@@ -29,7 +29,12 @@ import type { PaymentRequirement } from "@paidcheck/binding";
 import { decodePaymentSignatureHeader } from "@x402/core/http";
 import { Transaction } from "@hiero-ledger/sdk";
 
-export const CHECK_PRICE_ATOMIC = BigInt(Math.round(Number(process.env.CHECK_PRICE_USD ?? "0.001") * 1e6));
+/**
+ * $0.005 by default. Measured on Hedera testnet (Dec 2026): each paid check writes two HCS
+ * messages (verdict and revenue line), about 0.0074 HBAR each, so roughly $0.0007 per check
+ * at 0.05 USD/HBAR; at $0.001 the margin was under 10%.
+ */
+export const CHECK_PRICE_ATOMIC = BigInt(Math.round(Number(process.env.CHECK_PRICE_USD ?? "0.005") * 1e6));
 const MAX_REQUIREMENTS = 4;
 
 export interface CheckRecord {
@@ -50,10 +55,12 @@ export class CheckStore {
     await writeFile(tmp, JSON.stringify(r, null, 2));
     await rename(tmp, file);
   }
-  async pending(): Promise<CheckRecord[]> {
+  async all(): Promise<CheckRecord[]> {
     const files = await readdir(this.dir).catch(() => [] as string[]);
-    const all = await Promise.all(files.filter((f) => f.endsWith(".json")).map((f) => readFile(join(this.dir, f), "utf8").then(JSON.parse)));
-    return (all as CheckRecord[]).filter((r) => !r.revenueDone);
+    return (await Promise.all(files.filter((f) => f.endsWith(".json")).map((f) => readFile(join(this.dir, f), "utf8").then(JSON.parse)))) as CheckRecord[];
+  }
+  async pending(): Promise<CheckRecord[]> {
+    return (await this.all()).filter((r) => !r.revenueDone);
   }
 }
 

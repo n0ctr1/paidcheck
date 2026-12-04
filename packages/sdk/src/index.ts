@@ -3,7 +3,7 @@
  * belongs to the seller's identity, and refuse to sign unless it does.
  *
  *   const client = x402Client.fromConfig({ schemes: [...] });
- *   withPaidcheck(client, { checkFetch });           // checkFetch pays /check ($0.001)
+ *   withPaidcheck(client, { checkFetch });           // checkFetch pays /check ($0.005)
  *   const pay = wrapFetchWithPayment(fetch, client); // pays only bound payees
  *
  * The tier is recomputed here from the report's outcomes (tierOf), as ERC-8481 leaves policy
