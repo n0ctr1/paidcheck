@@ -136,3 +136,7 @@ td.nw { white-space: nowrap; }
   .cheque .micr, .cheque .src { padding-right: 0; }
   .stamp { position: static; display: inline-block; margin: 4px 0 18px; }
 }
+
+/* Large screens: scale the whole layout rather than stretching lines of text. */
+@media (min-width: 1800px) { html { zoom: 1.2; } }
+@media (min-width: 2400px) { html { zoom: 1.5; } }

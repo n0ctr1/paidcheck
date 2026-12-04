@@ -22,6 +22,7 @@
   const trim = (s) => Number(s).toLocaleString("en-US", { maximumSignificantDigits: 4, maximumFractionDigits: 18 });
   const usd = (s) => {
     const n = Number(s);
+    if (n !== 0 && Math.abs(n) < 0.0001) return n < 0 ? "-<$0.0001" : "<$0.0001";
     const digits = n !== 0 && Math.abs(n) < 0.01 ? Math.abs(n).toFixed(4).replace(/0+$/, "") : Math.abs(n).toFixed(2);
     return `${n < 0 ? "-" : ""}$${digits}`;
   };
@@ -181,7 +182,7 @@
     $("topic-links").replaceChildren(
       link(`${HASHSCAN}/topic/${state.topics.ledger}`, "ledger"), " · ",
       link(`${HASHSCAN}/topic/${state.topics.verdicts}`, "verdicts"),
-      state.self ? [" · ", `${state.self.name} is ERC-8004 #${state.self.agentId}`] : "");
+      ...(state.self ? [" · ", `${state.self.name} is ERC-8004 #${state.self.agentId}`] : []));
   }
 
   function setLive(ok, text) {
