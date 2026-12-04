@@ -9,3 +9,5 @@ export { userRegistryImplAbi as userRegistryAbi } from "./abis/UserRegistryImpl.
 export { verifiableFactoryAbi } from "./abis/VerifiableFactory.js";
 export { universalResolverV2Abi } from "./abis/UniversalResolverV2.js";
 export { mockUSDCAbi as mockUsdcAbi } from "./abis/MockUSDC.js";
+export * from "./erc7930.js";
+export * from "./ensip25.js";
