@@ -1,0 +1,10 @@
+{
+  "chainId": "11155111",
+  "owner": "0xbfe4e5F164AEE75881c47936FEf0e1bf4561cDa7",
+  "second": "0x2FE40599728586D9044d5A7388c202e9D7A0905E",
+  "parentName": "paidcheck.eth",
+  "parentResolver": "0x3C2F5D9dC69b4A90a7F7c9b3e2bc6a990279972a",
+  "userRegistry": "0x4c544AEbBf8050865DbBdffFe1Fc540840424A9E",
+  "spikeName": "spike.paidcheck.eth",
+  "spikeResolver": "0x8E3De1A62a9677EC1A097d96838b38C88b1cf232"
+}
