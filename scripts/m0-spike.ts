@@ -31,10 +31,9 @@ import {
 } from "@paidcheck/ens-v2";
 import { loadSepolia, confirm } from "./lib/sepolia.js";
 import { ensureProxy, findResolver, resolveText } from "./lib/ens.js";
+import { BOUND_KEY, DELEGATED_KEY } from "./lib/m0.js";
 
 const ONE_YEAR = 365n * 24n * 3600n;
-export const BOUND_KEY = "paidcheck:bound";
-export const DELEGATED_KEY = "agent-context";
 
 const ctx = loadSepolia();
 const { publicClient: pc, owner, second, parentLabel, parentName, spikeLabel, spikeName } = ctx;
