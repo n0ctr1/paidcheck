@@ -136,7 +136,7 @@ export class Watch {
     });
     const ref = `${this.ctx.topics.verdicts}@${done.sequence}`;
 
-    // "paidcheck держит только роль на запись bound": an empty text record removes the mark.
+    // paidcheck keeps only the role to write paidcheck:bound; an empty text record removes the mark.
     const txKey = `sepolia.watch:${n}`;
     const { record } = await sendOnce(this.ctx.sepolia, this.store, w, txKey, {
       to: job.resolver!,
