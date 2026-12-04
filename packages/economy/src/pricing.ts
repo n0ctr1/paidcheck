@@ -1,10 +1,10 @@
 /**
- * /mint price = margin + measured gas.
- * - prepare costs are measured (receipts of the transactions already mined for the job);
- * - finalize costs are estimated just before quoting (eth_estimateGas of the exact finalize
- *   call at the current gas price, plus HCS fees);
- * all converted to USD with the price sources recorded on the ledger.
- * The quote is fixed when prepare completes and is what the 402 response asks for.
+ * /mint price = margin + gas, fixed before the 402 and before any on-chain write.
+ * Each step is priced from what it cost before (largest gas measured in earlier jobs, or a
+ * bootstrap measured in the M2 live runs) or from eth_estimateGas where the call can be
+ * simulated without prior writes; at the current gas price, converted to USD with the price
+ * sources recorded on the ledger. Steps a job already paid for (legacy jobs) use their
+ * own receipts.
  */
 export interface CostItem {
   item: string;
@@ -19,6 +19,8 @@ export interface Quote {
   marginUsd: string;
   items: CostItem[];
   at: string;
+  /** The quote cannot be paid after this time; request a new one. */
+  expiresAt: string;
 }
 
 const MICRO = 1_000_000n;
@@ -37,7 +39,12 @@ export function microToUsd(micro: bigint): string {
   return `${micro / MICRO}${frac ? `.${frac}` : ""}`;
 }
 
-export function buildQuote(marginUsd: string, items: CostItem[], at = new Date()): Quote {
+export const QUOTE_TTL_SECONDS = 600;
+
+export function buildQuote(marginUsd: string, items: CostItem[], at = new Date(), ttlSeconds = QUOTE_TTL_SECONDS): Quote {
   const total = items.reduce((acc, it) => acc + usdToMicro(it.usd), usdToMicro(marginUsd));
-  return { usd: microToUsd(total), usdcAtomic: total.toString(), marginUsd, items, at: at.toISOString() };
+  return {
+    usd: microToUsd(total), usdcAtomic: total.toString(), marginUsd, items, at: at.toISOString(),
+    expiresAt: new Date(at.getTime() + ttlSeconds * 1000).toISOString(),
+  };
 }

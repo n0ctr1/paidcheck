@@ -3,7 +3,11 @@
  * 1024 bytes. Every message carries an idempotency key `k`, so a retry can first look the
  * key up on the mirror node instead of writing a second copy.
  */
-export type LedgerType = "revenue" | "cost" | "funding" | "seed";
+/**
+ * revenue: a settled payment. refund: money returned to a payer (subtract from revenue).
+ * note: zero-amount annotation (e.g. costs of test artifacts that will never have revenue).
+ */
+export type LedgerType = "revenue" | "refund" | "cost" | "funding" | "seed" | "note";
 /** fixture = payments from paidcheck's own test sellers, never counted as revenue. */
 export type LedgerTag = "real" | "fixture" | "seed" | "operational";
 
@@ -22,13 +26,13 @@ export interface LedgerEntry {
   /** What the line is for, e.g. "mint", "sepolia.gas:deploy-resolver", "hcs.fee:verdict". */
   item: string;
   amt: string;
-  unit: "ETH" | "HBAR" | "USDC";
+  unit: "ETH" | "HBAR" | "USDC" | "USD";
   usd: string;
   px?: PriceRef;
   job?: string;
   /** Transaction hash / Hedera transaction id backing the line. */
   ref?: string;
-  /** Counterparty account for revenue lines. */
+  /** Counterparty account: payer of a revenue line, recipient of a refund line. */
   from?: string;
 }
 
