@@ -1,0 +1,153 @@
+/**
+ * GET /public/state: everything the public page shows, read live (free, cached).
+ *
+ * - agents: every finished /mint (name, ERC-8004 id, seller account, verdict on HCS)
+ * - demo: the two fixture services' own 402 answers, checked with the same readers as /check
+ *   (no HCS write, no payment: this is the page's demo, not a paid check)
+ * - book: the ledger topic read back from the mirror node, summed by type and tag
+ *
+ * Nothing here is configured by hand: names, ids, accounts and amounts come from the job
+ * store, the fixtures' live 402 answers, the chain and HCS.
+ */
+import type { Hono } from "hono";
+import { cors } from "hono/cors";
+import type { HcsMessage, LedgerEntry } from "@paidcheck/ledger";
+import { errorMessage, type MinterContext } from "@paidcheck/minter";
+import { checkRequirement, parsePaymentRequired, type CheckContext, type CheckReport } from "@paidcheck/readers";
+
+export const PUBLIC_ORIGINS = (process.env.PUBLIC_ORIGINS ?? "https://paidcheck.dev,http://localhost:8090")
+  .split(",").map((s) => s.trim()).filter(Boolean);
+
+/** Memoizes an async read for ttlMs; concurrent callers share one in-flight read. */
+export function cached<T>(ttlMs: number, read: () => Promise<T>) {
+  let at = 0;
+  let value: T | undefined;
+  let inflight: Promise<T> | null = null;
+  return async (): Promise<T> => {
+    if (value !== undefined && Date.now() - at < ttlMs) return value;
+    inflight ??= read().then((v) => { value = v; at = Date.now(); return v; }).finally(() => { inflight = null; });
+    return inflight;
+  };
+}
+
+export interface BookLine { seq: string; at: string; t: string; tag: string; item: string; amt: string; unit: string; usd: string; ref?: string; from?: string }
+
+export interface Book {
+  topic: string;
+  /** USD sums; revenue and refunds split by tag so fixture traffic is never counted as revenue. */
+  usd: { revenueReal: string; revenueFixture: string; refundsReal: string; refundsFixture: string; costs: string; seed: string; funding: string; netReal: string };
+  counts: Record<string, number>;
+  lines: BookLine[];
+}
+
+const add = (a: number, s: string) => a + (Number(s) || 0);
+const usd = (n: number) => n.toFixed(6);
+
+/** Reads every ledger line of the topic (oldest first) and sums it. */
+export async function readBook(mirrorUrl: string, topic: string, keep = 40): Promise<Book> {
+  const base = mirrorUrl.replace(/\/$/, "");
+  const lines: BookLine[] = [];
+  let url: string | null = `${base}/api/v1/topics/${topic}/messages?order=asc&limit=100`;
+  for (let page = 0; url && page < 50; page++) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`mirror topic ${topic}: HTTP ${res.status}`);
+    const d = (await res.json()) as { messages: { sequence_number: number; consensus_timestamp: string; message: string }[]; links: { next: string | null } };
+    for (const m of d.messages) {
+      let e: HcsMessage;
+      try { e = JSON.parse(Buffer.from(m.message, "base64").toString("utf8")); } catch { continue; }
+      if (!("tag" in e)) continue;
+      const l = e as LedgerEntry;
+      lines.push({
+        seq: String(m.sequence_number), at: new Date(Number(m.consensus_timestamp.split(".")[0]) * 1000).toISOString(),
+        t: l.t, tag: l.tag, item: l.item, amt: l.amt, unit: l.unit, usd: l.usd, ref: l.ref, from: l.from,
+      });
+    }
+    url = d.links.next ? `${base}${d.links.next}` : null;
+  }
+  const s = { revenueReal: 0, revenueFixture: 0, refundsReal: 0, refundsFixture: 0, costs: 0, seed: 0, funding: 0 };
+  const counts: Record<string, number> = {};
+  for (const l of lines) {
+    counts[`${l.t}:${l.tag}`] = (counts[`${l.t}:${l.tag}`] ?? 0) + 1;
+    if (l.t === "revenue") l.tag === "real" ? (s.revenueReal = add(s.revenueReal, l.usd)) : (s.revenueFixture = add(s.revenueFixture, l.usd));
+    else if (l.t === "refund") l.tag === "real" ? (s.refundsReal = add(s.refundsReal, l.usd)) : (s.refundsFixture = add(s.refundsFixture, l.usd));
+    else if (l.t === "cost") s.costs = add(s.costs, l.usd);
+    else if (l.t === "seed") s.seed = add(s.seed, l.usd);
+    else if (l.t === "funding") s.funding = add(s.funding, l.usd);
+  }
+  return {
+    topic,
+    usd: {
+      revenueReal: usd(s.revenueReal), revenueFixture: usd(s.revenueFixture), refundsReal: usd(s.refundsReal), refundsFixture: usd(s.refundsFixture),
+      costs: usd(s.costs), seed: usd(s.seed), funding: usd(s.funding), netReal: usd(s.revenueReal - s.refundsReal - s.costs),
+    },
+    counts,
+    lines: lines.slice(-keep).reverse(),
+  };
+}
+
+export interface DemoCase { path: string; url: string; requirement: unknown; report: CheckReport | null; error?: string }
+
+export function mountPublic(app: Hono, ctx: MinterContext, opts: {
+  checkPriceUsd: string;
+  getCheckCtx: () => CheckContext;
+  publicBaseUrl: string;
+  self?: { agentId: string; name: string };
+  fixturePaths?: { honest: string; impostor: string };
+}) {
+  app.use("/public/*", cors({ origin: PUBLIC_ORIGINS, allowMethods: ["GET"] }));
+
+  const agents = cached(30_000, async () => {
+    const jobs = (await ctx.store.list()).filter((j) => j.status === "done" && j.agentId);
+    return jobs
+      .map((j) => ({
+        name: j.name, agentId: j.agentId!, seller: j.input.seller.accountId, endpoint: j.input.endpoint,
+        verdict: j.verdict ? `${j.verdict.topicId}/${j.verdict.sequence}` : null,
+        mintTx: j.payment?.settledTx ?? j.payment?.txId ?? null,
+        paidUsd: j.quote?.usd ?? null, at: j.payment?.at ?? null,
+        fixture: ctx.fixturePayers.has(j.payment?.payer ?? ""),
+      }))
+      .sort((a, b) => Number(b.agentId) - Number(a.agentId));
+  });
+
+  /** Asks our own fixture route for its 402 (in-process), then checks it like /check does. */
+  const demoCase = async (path: string): Promise<DemoCase> => {
+    const url = `${opts.publicBaseUrl}${path}`;
+    try {
+      const res = await app.request(path);
+      const header = res.headers.get("payment-required");
+      if (res.status !== 402 || !header) throw new Error(`fixture answered ${res.status}`);
+      const pr = parsePaymentRequired(JSON.parse(Buffer.from(header, "base64").toString("utf8")));
+      const requirement = pr.accepts[0]!;
+      return { path, url: pr.resourceUrl, requirement, report: await checkRequirement(opts.getCheckCtx(), requirement, pr.resourceUrl) };
+    } catch (e) {
+      return { path, url, requirement: null, report: null, error: errorMessage(e) };
+    }
+  };
+  const demo = cached(120_000, async () => {
+    if (!opts.fixturePaths) return null;
+    const [honest, impostor] = await Promise.all([demoCase(opts.fixturePaths.honest), demoCase(opts.fixturePaths.impostor)]);
+    return { honest, impostor, checkedAt: new Date().toISOString() };
+  });
+
+  const book = cached(60_000, () => readBook(ctx.mirrorUrl, ctx.topics.ledger));
+
+  app.get("/public/state", async (c) => {
+    const settle = async <T>(p: Promise<T>) => p.then((v) => ({ ok: true as const, v }), (e) => ({ ok: false as const, error: errorMessage(e) }));
+    const [a, d, b] = await Promise.all([settle(agents()), settle(demo()), settle(book())]);
+    c.header("cache-control", "public, max-age=30");
+    return c.json({
+      network: "hedera:testnet",
+      api: opts.publicBaseUrl,
+      operator: ctx.operatorAccountId,
+      parent: ctx.parentName,
+      self: opts.self ?? null,
+      topics: ctx.topics,
+      usdc: ctx.usdcTokenId,
+      prices: { checkUsd: opts.checkPriceUsd, mintMarginUsd: ctx.marginUsd },
+      agents: a.ok ? a.v : { error: a.error },
+      demo: d.ok ? d.v : { error: d.error },
+      book: b.ok ? b.v : { error: b.error },
+      at: new Date().toISOString(),
+    });
+  });
+}

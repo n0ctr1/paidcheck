@@ -3,9 +3,12 @@ import { HTTPFacilitatorClient } from "@x402/core/http";
 import { createApp } from "./app.js";
 import { loadMinterContext } from "./context.js";
 import { ERC8004_TESTNET } from "@paidcheck/erc8004";
+import { readFile } from "node:fs/promises";
 
 const ctx = await loadMinterContext();
 const facilitator = new HTTPFacilitatorClient({ url: process.env.X402_FACILITATOR_URL?.trim() || "https://api.testnet.blocky402.com" });
+const publicBaseUrl = (process.env.PUBLIC_BASE_URL?.trim() || "https://api.paidcheck.dev").replace(/\/$/, "");
+const self = JSON.parse(await readFile("deployments/hedera-testnet.json", "utf8")).self as { agentId: string; name: string } | undefined;
 // Demo fixtures need a finished /mint of FIXTURE_LABEL (default "weather") whose endpoint is
 // <public API>/fixtures/weather; its agent id is read from that job, not configured.
 const fixtureName = `${process.env.FIXTURE_LABEL?.trim() || "weather"}.${ctx.parentName}`;
@@ -15,10 +18,10 @@ const fixtures = fixtureJob ? {
   sellerPayTo: fixtureJob.input.seller.accountId,
   impostorPayTo: process.env.FIXTURE_IMPOSTOR_PAYTO?.trim() || "0.0.10399372",
   registry: `eip155:296:${ERC8004_TESTNET.identityRegistry}`, agentId: fixtureJob.agentId!,
-  publicBaseUrl: (process.env.PUBLIC_BASE_URL?.trim() || "https://api.paidcheck.dev").replace(/\/$/, ""),
+  publicBaseUrl,
 } : undefined;
 console.log(fixtures ? `fixtures: ${fixtureName} agent ${fixtures.agentId}` : `fixtures: off (no finished mint of ${fixtureName})`);
-const { app, sweep } = createApp(ctx, { facilitator, fixtures, quotesPerMinute: Number(process.env.QUOTE_RATE_PER_MIN ?? 10) });
+const { app, sweep } = createApp(ctx, { facilitator, fixtures, publicBaseUrl, self, quotesPerMinute: Number(process.env.QUOTE_RATE_PER_MIN ?? 10) });
 // Resume unfinished jobs now, then keep checking (waiting jobs need the seller's setAgentWallet).
 await sweep();
 setInterval(() => void sweep().catch((e) => console.error("sweep:", e)), 30_000);

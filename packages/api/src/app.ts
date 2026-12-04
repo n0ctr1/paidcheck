@@ -23,6 +23,8 @@ import {
 import type { CheckContext } from "@paidcheck/readers";
 import { CHECK_PRICE_ATOMIC, CheckStore, afterCheckSettled, checkContextFrom, checkHandler, writeCheckRevenue, type CheckRecord } from "./check.js";
 import { mountFixtures, type FixtureConfig } from "@paidcheck/fixtures";
+import { mountPublic } from "./public.js";
+import { formatUnits } from "@paidcheck/ledger";
 import { SerialQueue } from "./queue.js";
 import { RateLimiter, clientIp, rateLimit } from "./ratelimit.js";
 
@@ -46,6 +48,9 @@ export interface AppOptions {
   checksDir?: string;
   /** Demo fixtures (honest seller and impostor), when their identity exists. */
   fixtures?: FixtureConfig;
+  /** Public origin of the API and paidcheck's own identity, for GET /public/state. */
+  publicBaseUrl?: string;
+  self?: { agentId: string; name: string };
 }
 
 export function publicJob(job: MintJob) {
@@ -258,7 +263,14 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
   };
   app.use("/check", checkBookkeeping, paid);
   if (opts.fixtures) mountFixtures(app, server, opts.fixtures);
-  app.post("/check", checkHandler(ctx, () => opts.checkCtx ?? checkContextFrom(ctx)));
+  let checkCtx: CheckContext | undefined;
+  const getCheckCtx = () => (checkCtx ??= opts.checkCtx ?? checkContextFrom(ctx));
+  app.post("/check", checkHandler(ctx, getCheckCtx));
+  mountPublic(app, ctx, {
+    checkPriceUsd: formatUnits(CHECK_PRICE_ATOMIC, 6),
+    getCheckCtx, publicBaseUrl: opts.publicBaseUrl ?? "https://api.paidcheck.dev", self: opts.self,
+    fixturePaths: opts.fixtures ? { honest: "/fixtures/weather", impostor: "/fixtures/impostor/weather" } : undefined,
+  });
 
   /** Runs between verify and settle: records which payment this is, does no work. */
   app.post("/mint/:id/pay", async (c) => {
