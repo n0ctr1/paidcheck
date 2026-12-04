@@ -1,0 +1,45 @@
+/**
+ * Demo fixtures, openly marked as such: two x402 services that answer the same paid weather
+ * request with the same identity metadata (extra.erc8004 naming the honest seller's agent).
+ *
+ *   GET /fixtures/weather           honest: payTo = the fixture seller, the agent's own account
+ *   GET /fixtures/impostor/weather  impostor: same metadata, payTo = someone else's account
+ *
+ * The impostor stands for a man in the middle who rewrote payTo. Payments to these services
+ * are paidcheck's own test traffic: the seller is a fixture account and nothing here is
+ * revenue of paidcheck's.
+ */
+import type { Hono, MiddlewareHandler } from "hono";
+import { paymentMiddleware } from "@x402/hono";
+import type { x402ResourceServer } from "@x402/core/server";
+
+export interface FixtureConfig {
+  network: string;
+  asset: string;
+  /** Price in the asset's smallest unit. */
+  amount: string;
+  /** The honest seller's Hedera account (its agent wallet's alias). */
+  sellerPayTo: string;
+  impostorPayTo: string;
+  /** CAIP-10 registry and agent id of the honest seller (from its finished /mint). */
+  registry: string;
+  agentId: string;
+}
+
+const NOTICE = "FIXTURE: paidcheck demo service, not a real product";
+
+function weather() {
+  return { fixture: true, notice: NOTICE, city: "Demo City", tempC: 21, at: new Date().toISOString() };
+}
+
+export function mountFixtures(app: Hono, server: x402ResourceServer, cfg: FixtureConfig) {
+  const extra = { erc8004: { registry: cfg.registry, agentId: cfg.agentId, delegation: null } };
+  const option = (payTo: string) => ({ scheme: "exact", network: cfg.network as `${string}:${string}`, payTo, price: { amount: cfg.amount, asset: cfg.asset }, extra });
+  const paid: MiddlewareHandler = paymentMiddleware({
+    "GET /fixtures/weather": { accepts: option(cfg.sellerPayTo), description: `${NOTICE} (honest seller)`, mimeType: "application/json" },
+    "GET /fixtures/impostor/weather": { accepts: option(cfg.impostorPayTo), description: `${NOTICE} (impostor: payTo rewritten)`, mimeType: "application/json" },
+  }, server);
+  app.use("/fixtures/*", paid);
+  app.get("/fixtures/weather", (c) => c.json({ ...weather(), seller: "honest" }));
+  app.get("/fixtures/impostor/weather", (c) => c.json({ ...weather(), seller: "impostor" }));
+}

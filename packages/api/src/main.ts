@@ -2,10 +2,22 @@ import { serve } from "@hono/node-server";
 import { HTTPFacilitatorClient } from "@x402/core/http";
 import { createApp } from "./app.js";
 import { loadMinterContext } from "./context.js";
+import { ERC8004_TESTNET } from "@paidcheck/erc8004";
 
 const ctx = await loadMinterContext();
 const facilitator = new HTTPFacilitatorClient({ url: process.env.X402_FACILITATOR_URL?.trim() || "https://api.testnet.blocky402.com" });
-const { app, sweep } = createApp(ctx, { facilitator, quotesPerMinute: Number(process.env.QUOTE_RATE_PER_MIN ?? 10) });
+// Demo fixtures need a finished /mint of FIXTURE_LABEL (default "weather") whose endpoint is
+// <public API>/fixtures/weather; its agent id is read from that job, not configured.
+const fixtureName = `${process.env.FIXTURE_LABEL?.trim() || "weather"}.${ctx.parentName}`;
+const fixtureJob = (await ctx.store.list()).find((j) => j.name === fixtureName && j.status === "done" && j.agentId);
+const fixtures = fixtureJob ? {
+  network: "hedera:testnet", asset: ctx.usdcTokenId, amount: process.env.FIXTURE_PRICE_ATOMIC?.trim() || "1000",
+  sellerPayTo: fixtureJob.input.seller.accountId,
+  impostorPayTo: process.env.FIXTURE_IMPOSTOR_PAYTO?.trim() || "0.0.10399372",
+  registry: `eip155:296:${ERC8004_TESTNET.identityRegistry}`, agentId: fixtureJob.agentId!,
+} : undefined;
+console.log(fixtures ? `fixtures: ${fixtureName} agent ${fixtures.agentId}` : `fixtures: off (no finished mint of ${fixtureName})`);
+const { app, sweep } = createApp(ctx, { facilitator, fixtures, quotesPerMinute: Number(process.env.QUOTE_RATE_PER_MIN ?? 10) });
 // Resume unfinished jobs now, then keep checking (waiting jobs need the seller's setAgentWallet).
 await sweep();
 setInterval(() => void sweep().catch((e) => console.error("sweep:", e)), 30_000);

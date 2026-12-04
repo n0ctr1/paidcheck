@@ -22,6 +22,7 @@ import {
 } from "@paidcheck/minter";
 import type { CheckContext } from "@paidcheck/readers";
 import { CHECK_PRICE_ATOMIC, CheckStore, afterCheckSettled, checkContextFrom, checkHandler, writeCheckRevenue, type CheckRecord } from "./check.js";
+import { mountFixtures, type FixtureConfig } from "@paidcheck/fixtures";
 import { SerialQueue } from "./queue.js";
 import { RateLimiter, clientIp, rateLimit } from "./ratelimit.js";
 
@@ -43,6 +44,8 @@ export interface AppOptions {
   checkCtx?: CheckContext;
   /** Where paid checks are persisted until their revenue line is written. */
   checksDir?: string;
+  /** Demo fixtures (honest seller and impostor), when their identity exists. */
+  fixtures?: FixtureConfig;
 }
 
 export function publicJob(job: MintJob) {
@@ -254,6 +257,7 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
     c.res = new Response(JSON.stringify({ reports, payment: settle.transaction }), { status: 200, headers: c.res.headers });
   };
   app.use("/check", checkBookkeeping, paid);
+  if (opts.fixtures) mountFixtures(app, server, opts.fixtures);
   app.post("/check", checkHandler(ctx, () => opts.checkCtx ?? checkContextFrom(ctx)));
 
   /** Runs between verify and settle: records which payment this is, does no work. */
