@@ -2,8 +2,9 @@ import { recoverTypedDataAddress, isAddressEqual } from "viem";
 import { consentDomain, consentTypes, namehash } from "@paidcheck/ens-v2";
 import { HEDERA_TESTNET_CHAIN_ID, canBeAgentWallet, getMirrorAccount } from "@paidcheck/hedera";
 import type { MintInput } from "./types.js";
+import { MintInputError } from "./errors.js";
 
-export class MintInputError extends Error {}
+export { MintInputError };
 
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$/;
 

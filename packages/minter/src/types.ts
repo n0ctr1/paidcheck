@@ -33,7 +33,32 @@ export interface TxRecord {
   value?: string;
 }
 
-export type JobStatus = "preparing" | "prepared" | "finalizing" | "finalized" | "settled" | "failed";
+/**
+ * quote -> pay -> settle -> mint -> (refund on terminal failure)
+ * - quoted: free quote, nothing on chain, nothing paid
+ * - paid: payment settled and on the ledger; the mint job has not started
+ * - minting: on-chain steps (agent, resolver + records, subname, funding, agent transfer)
+ * - awaiting_wallet: the agent is the seller's; waiting for the seller's own setAgentWallet
+ * - finalizing: binding check, HCS verdict, seller roles + paidcheck:bound
+ * - done: bound
+ * - refunding / refunded: terminal failure on paidcheck's side; full refund to the payer
+ * - expired: the seller never sent setAgentWallet (their step); no refund
+ * - abandoned: unpaid job of the pre-payment flow, kept as a test artifact
+ */
+export type JobStatus =
+  | "quoted"
+  | "paid"
+  | "minting"
+  | "awaiting_wallet"
+  | "finalizing"
+  | "done"
+  | "refunding"
+  | "refunded"
+  | "expired"
+  | "abandoned";
+
+/** Statuses of the old prepare-before-payment flow, found in older job files. */
+export type LegacyJobStatus = "preparing" | "prepared" | "finalized" | "settled" | "failed";
 
 export interface PaymentState {
   state: "settling" | "settled" | "failed";
@@ -42,6 +67,23 @@ export interface PaymentState {
   payer: string;
   amountAtomic: string;
   settledTx?: string;
+  at: string;
+}
+
+export interface RefundState {
+  state: "sent" | "done";
+  /** Hedera transaction id; the signed bytes are kept so a resend is the same transaction. */
+  txId: string;
+  bytes: string;
+  amountAtomic: string;
+  to: string;
+  at: string;
+}
+
+export interface JobFailure {
+  step: string;
+  error: string;
+  terminal: boolean;
   at: string;
 }
 
@@ -60,4 +102,9 @@ export interface MintJob {
   quote?: Quote;
   verdict?: { topicId: string; sequence: string; checks: Record<string, boolean> };
   payment?: PaymentState;
+  /** Failed attempts of the mint job after payment (transient errors). */
+  attempts?: number;
+  failures?: JobFailure[];
+  awaitingSince?: string;
+  refund?: RefundState;
 }

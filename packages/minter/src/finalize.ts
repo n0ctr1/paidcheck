@@ -4,37 +4,27 @@ import { ERC8004_TESTNET } from "@paidcheck/erc8004";
 import { HEDERA_TESTNET_CHAIN_ID } from "@paidcheck/hedera";
 import { submitOnce, type VerdictEntry } from "@paidcheck/ledger";
 import type { MinterContext } from "./context.js";
+import { TerminalError } from "./errors.js";
 import { sendOnce } from "./txlog.js";
 import { finalizeCalls } from "./records.js";
 import { checkBinding } from "./verify.js";
 import { currentPrices, gasLine, hcsFeeLine, writeLines } from "./ledgerLines.js";
 import type { MintJob } from "./types.js";
 
-export class NotReadyError extends Error {
-  constructor(message: string, readonly checks?: Record<string, boolean>) {
-    super(message);
-  }
-}
-
 /**
- * Finalize (the paid work): verify the binding on chain, write the mint verdict to HCS,
- * then grant the seller's per-key roles and set paidcheck:bound = "<topicId>@<sequence>"
- * in one Sepolia transaction. Throws NotReadyError (nothing written) if any check fails,
- * e.g. the seller has not sent setAgentWallet yet. Idempotent and resumable.
+ * Finalize, once the seller's setAgentWallet is on chain: verify the whole binding at pinned
+ * blocks, write the mint verdict to HCS, then grant the seller's per-key text roles and set
+ * paidcheck:bound = "<topicId>@<sequence>" in one Sepolia transaction. A failed check here is
+ * paidcheck's fault (every input was checked and paid for), so it is terminal. Resumable.
  */
-export async function finalize(ctx: MinterContext, job: MintJob): Promise<MintJob> {
-  if (job.status === "finalized" || job.status === "settled") return job;
-  if (job.status !== "prepared" && job.status !== "finalizing") throw new NotReadyError(`job is ${job.status}`);
+export async function finalizeSteps(ctx: MinterContext, job: MintJob): Promise<void> {
   const verdictKey = `${job.id}:verdict:mint`;
-
-  if (!job.hcs[verdictKey]?.sequence) {
+  if (!job.verdict) {
     const binding = await checkBinding(ctx, job);
     if (!binding.ok) {
       const failed = Object.entries(binding.checks).filter(([, v]) => !v).map(([k]) => k);
-      throw new NotReadyError(`binding incomplete: ${failed.join(", ")}`, binding.checks);
+      throw new TerminalError(`binding check failed: ${failed.join(", ")}`);
     }
-    job.status = "finalizing";
-    await ctx.store.save(job);
     const verdict: VerdictEntry = {
       v: 1, k: verdictKey, t: "verdict", verdict: "bound", name: job.name, resolver: binding.resolver,
       agent: `eip155:${HEDERA_TESTNET_CHAIN_ID}:${ERC8004_TESTNET.identityRegistry}#${job.agentId}`,
@@ -49,7 +39,7 @@ export async function finalize(ctx: MinterContext, job: MintJob): Promise<MintJo
     await ctx.store.save(job);
   }
 
-  const bound = `${job.verdict!.topicId}@${job.verdict!.sequence}`;
+  const bound = `${job.verdict.topicId}@${job.verdict.sequence}`;
   await sendOnce(ctx.sepolia, ctx.store, job, "sepolia.finalize", {
     to: job.resolver!,
     data: encodeFunctionData({
@@ -62,7 +52,4 @@ export async function finalize(ctx: MinterContext, job: MintJob): Promise<MintJo
   await writeLines(ctx, job, [gasLine(job, "sepolia.finalize", prices)]);
   const hcsLine = hcsFeeLine(job, "finalize", prices);
   if (hcsLine) await writeLines(ctx, job, [hcsLine]);
-  job.status = "finalized";
-  await ctx.store.save(job);
-  return job;
 }

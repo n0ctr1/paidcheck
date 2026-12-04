@@ -18,6 +18,11 @@ export class JobStore {
     return readFile(join(this.dir, `${id}.json`), "utf8").then(JSON.parse).catch(() => null);
   }
 
+  /** Jobs written by the pre-payment flow (prepare before pay). */
+  static isLegacy(job: MintJob): boolean {
+    return ["preparing", "prepared", "finalized", "settled", "failed"].includes(job.status as string);
+  }
+
   async save(job: MintJob): Promise<void> {
     await mkdir(this.dir, { recursive: true });
     job.updatedAt = new Date().toISOString();
@@ -27,12 +32,13 @@ export class JobStore {
     await rename(tmp, file);
   }
 
+  /** Returns the job for (name, seller), creating a fresh quoted one if there is none. */
   async create(name: string, input: MintInput): Promise<MintJob> {
     const id = JobStore.jobId(name, input.seller.evm);
     const existing = await this.get(id);
     if (existing) return existing;
     const now = new Date().toISOString();
-    const job: MintJob = { id, createdAt: now, updatedAt: now, status: "preparing", input, name, txs: {}, hcs: {} };
+    const job: MintJob = { id, createdAt: now, updatedAt: now, status: "quoted", input, name, txs: {}, hcs: {} };
     await this.save(job);
     return job;
   }
