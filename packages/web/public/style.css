@@ -105,5 +105,5 @@ td.nw { white-space: nowrap; }
   .cheque .amount { justify-self: start; }
   .cheque { padding: 20px 18px; }
   .cheque .micr { padding-right: 0; }
-  .stamp { position: static; display: inline-block; margin-top: 14px; }
+  .stamp { position: static; display: inline-block; margin: 4px 0 18px; }
 }
