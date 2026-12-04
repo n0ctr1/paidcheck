@@ -114,7 +114,7 @@ if (available) {
   }), `ETHRegistrar.register(${parentLabel})`);
 } else {
   const holder = await pc.readContract({
-    address: A.ethRegistry, abi: ethRegistryAbi, functionName: "ownerOf", args: [parentId],
+    address: A.ethRegistry, abi: ethRegistryAbi, functionName: "getOwner", args: [parentId],
   });
   if (holder.toLowerCase() !== me.toLowerCase()) {
     throw new Error(`${parentName} is registered to ${holder}, not to the owner key. Pick another PARENT_LABEL.`);
@@ -150,7 +150,8 @@ const spikeResolver = await ensureProxy(
   pc, owner, A.permissionedResolverImpl, resolverSalt(spikeName), resolverInit(), `resolver(${spikeName})`,
 );
 const spikeId = labelId(spikeLabel);
-const spikeOwner = await pc.readContract({ address: userRegistry, abi: userRegistryAbi, functionName: "ownerOf", args: [spikeId] });
+// getOwner(anyId) accepts a labelId; ownerOf(tokenId) needs the exact versioned tokenId.
+const spikeOwner = await pc.readContract({ address: userRegistry, abi: userRegistryAbi, functionName: "getOwner", args: [spikeId] });
 if (spikeOwner === zeroAddress) {
   await confirm(pc, await owner.writeContract({
     address: userRegistry, abi: userRegistryAbi, functionName: "register",
@@ -211,7 +212,6 @@ const out: Record<string, Address | string> = {
   userRegistry,
   spikeName,
   spikeResolver,
-  updatedAt: new Date().toISOString(),
 };
 await mkdir("deployments", { recursive: true });
 await writeFile("deployments/sepolia.json", JSON.stringify(out, null, 2) + "\n");
