@@ -1,0 +1,12 @@
+{
+  "chainId": "296",
+  "identityRegistry": "0x8004A818BFB912233c491871b3d84c89A494BD9e",
+  "agentId": "223",
+  "operatorAccount": "0.0.10398276",
+  "operator": "0xb4a546FB252a9D0f69e22Fbf0566320C3217d057",
+  "sellerAccount": "0.0.11721904",
+  "seller": "0x2FE40599728586D9044d5A7388c202e9D7A0905E",
+  "ensName": "seller.paidcheck.eth",
+  "ensResolver": "0xa8DCBf4A8aFEBF00D8F6287808D7CE0f50D16765",
+  "ensip25Key": "agent-registration[0x00010000020128148004a818bfb912233c491871b3d84c89a494bd9e][223]"
+}
