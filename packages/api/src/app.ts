@@ -12,6 +12,7 @@ import {
   errorMessage,
   paymentOutcome,
   quoteMint,
+  requoteInput,
   runJob,
   validateInput,
   type MintInput,
@@ -110,7 +111,8 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
         if (JobStore.isLegacy(job) || job.status === "quoted") {
           // Unpaid jobs of the old flow are finished through this one: their mined steps are
           // priced from their receipts and reused by the mint job.
-          job = { ...job, status: "quoted", input, error: undefined };
+          const kept = requoteInput(job.input, input, Object.keys(job.txs).length > 0);
+          job = { ...job, status: "quoted", input: kept, error: undefined };
           await preflight(ctx, job);
           job.quote = await doQuote(ctx, job);
           await ctx.store.save(job);

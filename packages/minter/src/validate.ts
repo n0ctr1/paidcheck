@@ -22,6 +22,26 @@ export function assertMintInput(x: unknown): asserts x is MintInput {
   }
 }
 
+/**
+ * Input for a new quote of an existing job. Once the job has sent any transaction, its stored
+ * input is what is on chain (resolver records set in `initialize`, the registration file), so
+ * it wins: a fresh ENSIP-28 consent from the seller is ignored in favour of the one already
+ * in the resolver, and a request for different records is refused instead of minting a name
+ * whose records cannot pass the binding check.
+ */
+export function requoteInput(stored: MintInput, incoming: MintInput, hasChainSteps: boolean): MintInput {
+  if (!hasChainSteps) return incoming;
+  const same = incoming.label === stored.label
+    && incoming.seller.accountId === stored.seller.accountId
+    && isAddressEqual(incoming.seller.evm, stored.seller.evm)
+    && incoming.endpoint === stored.endpoint
+    && incoming.agentContext === stored.agentContext;
+  if (!same) {
+    throw new MintInputError("this name already has on-chain steps with different records; keep the same endpoint and context, or use a new label");
+  }
+  return stored;
+}
+
 /** Checks everything that can be checked before spending gas. */
 export async function validateInput(input: MintInput, parentName: string, recordsChainId: number, mirrorUrl: string) {
   assertMintInput(input);
