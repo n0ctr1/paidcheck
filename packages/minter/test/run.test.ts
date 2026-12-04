@@ -6,10 +6,13 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { AccountId, TransactionId, TransferTransaction } from "@hiero-ledger/sdk";
 import {
   JobStore,
   TerminalError,
   defaultSteps,
+  payerFromSignedTransfer,
+  recordRevenue,
   refundPayment,
   refundLine,
   runJob,
@@ -22,8 +25,8 @@ import {
 
 const PAYER = "0.0.11721904";
 
-function fakePayout() {
-  const state = { built: 0, submits: [] as string[], onChain: new Set<string>(), outcomeCalls: 0 };
+function fakePayout(payer = PAYER) {
+  const state = { built: 0, submits: [] as string[], onChain: new Set<string>(), outcomeCalls: 0, visible: true };
   const p: Payout = {
     build: async (to, amount) => {
       state.built++;
@@ -37,6 +40,7 @@ function fakePayout() {
       state.outcomeCalls++;
       return state.onChain.has(txId) ? "settled" : "unknown";
     },
+    incoming: async () => (state.visible ? { payer, amountAtomic: 556304n } : null),
   };
   return { p, state };
 }
@@ -56,10 +60,10 @@ function fakeHcs() {
   };
 }
 
-async function setup(forceFail?: string) {
+async function setup(forceFail?: string, payer = PAYER) {
   const store = new JobStore(await mkdtemp(join(tmpdir(), "paidcheck-run-")));
   const hcs = fakeHcs();
-  const payout = fakePayout();
+  const payout = fakePayout(payer);
   const ctx = {
     store, hcs, payout: payout.p, topics: { ledger: "0.0.1", verdicts: "0.0.2" }, fixturePayers: new Set([PAYER]),
     retryBaseMs: 1, walletDeadlineSeconds: 60, forceFail,
@@ -88,6 +92,45 @@ async function setup(forceFail?: string) {
   };
   return { ctx, store, job, hcs, payout, steps, calls };
 }
+
+describe("payer of a mint payment", () => {
+  const OTHER = "0.0.5555555";
+
+  it("is the account the signed transfer debits, not the seller", () => {
+    const tx = new TransferTransaction()
+      .addTokenTransfer("0.0.429274", OTHER, -556304)
+      .addTokenTransfer("0.0.429274", "0.0.10398276", 556304)
+      .setTransactionId(TransactionId.generate("0.0.7162784"))
+      .setNodeAccountIds([AccountId.fromString("0.0.3")])
+      .freeze();
+    expect(payerFromSignedTransfer(Buffer.from(tx.toBytes()).toString("base64"), "0.0.429274")).toBe(OTHER);
+    expect(payerFromSignedTransfer("bm90IGEgdHg=", "0.0.429274")).toBeNull();
+  });
+
+  it("revenue and refund follow the payer the mirror node shows, and its tag", async () => {
+    const t = await setup("mint", OTHER);
+    const job = await runJob(t.ctx, t.job, { ...t.steps, revenue: recordRevenue });
+    expect(job.payment).toMatchObject({ payer: OTHER, payerConfirmed: true });
+    expect(job.status).toBe("refunded");
+    expect(t.payout.state.submits).toEqual([`${OTHER}:556304:1`]);
+    expect(t.hcs.written.map((m) => [m.t, m.tag, m.from])).toEqual([["revenue", "real", OTHER], ["refund", "real", OTHER]]);
+  });
+
+  it("nothing is written or refunded while the payment is not on the mirror node", async () => {
+    const t = await setup("mint", OTHER);
+    t.payout.state.visible = false;
+    await expect(runJob(t.ctx, t.job, { ...t.steps, revenue: recordRevenue })).rejects.toThrow(/not visible/);
+    expect(t.job.status).toBe("paid");
+    expect(t.hcs.written).toHaveLength(0);
+    expect(t.payout.state.built).toBe(0);
+
+    // Once the mirror node shows it, the next run proceeds with the confirmed payer.
+    t.payout.state.visible = true;
+    const job = await runJob(t.ctx, t.job, { ...t.steps, revenue: recordRevenue });
+    expect(job.status).toBe("refunded");
+    expect(job.refund).toMatchObject({ to: OTHER });
+  });
+});
 
 describe("mint job after payment", () => {
   it("happy path: revenue, mint, wallet, finalize, no refund", async () => {

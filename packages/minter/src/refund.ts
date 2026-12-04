@@ -12,16 +12,25 @@ import { formatUnits, type LedgerEntry } from "@paidcheck/ledger";
 import type { MinterContext } from "./context.js";
 import { sendOnce } from "./txlog.js";
 import { currentPrices, gasLine, writeLines } from "./ledgerLines.js";
-import { hederaTxOutcome, paymentTag } from "./payment.js";
+import { confirmPayer, hederaTxOutcome, mirrorIncomingPayment, paymentTag } from "./payment.js";
 import type { MintJob } from "./types.js";
 
-/** USDC transfers from the operator account. */
+/** A settled USDC transfer into the operator, as the mirror node recorded it. */
+export interface IncomingPayment {
+  /** The account the USDC was debited from: who paid, and who gets any refund. */
+  payer: string;
+  amountAtomic: bigint;
+}
+
+/** USDC transfers of the operator account: refunds out, and lookups of payments in. */
 export interface Payout {
   /** Builds and signs a transfer without submitting it. */
   build(to: string, amountAtomic: bigint, memo: string): Promise<{ txId: string; bytes: string }>;
   /** Submits signed bytes; a duplicate of an executed transaction is not an error. */
   submit(bytes: string): Promise<void>;
   outcome(txId: string): Promise<"settled" | "failed" | "unknown">;
+  /** The USDC payment into the operator made by a settled transaction; null if not visible yet. */
+  incoming(txId: string): Promise<IncomingPayment | null>;
 }
 
 export class HtsPayout implements Payout {
@@ -56,6 +65,10 @@ export class HtsPayout implements Payout {
   outcome(txId: string) {
     return hederaTxOutcome(this.mirrorUrl, txId);
   }
+
+  incoming(txId: string) {
+    return mirrorIncomingPayment(this.mirrorUrl, txId, this.tokenId, this.operatorId);
+  }
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -86,6 +99,7 @@ export async function refundPayment(ctx: MinterContext, job: MintJob, opts = { t
   const p = job.payment;
   if (!p || p.state !== "settled") throw new Error(`job ${job.id} has no settled payment to refund`);
   if (job.refund?.state === "done") return;
+  if (!job.refund) await confirmPayer(ctx, job);
 
   if (job.refund) {
     const o = await ctx.payout.outcome(job.refund.txId);

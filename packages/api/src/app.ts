@@ -11,6 +11,7 @@ import {
   assertNameAvailable,
   errorMessage,
   paymentOutcome,
+  payerFromSignedTransfer,
   quoteMint,
   requoteInput,
   runJob,
@@ -183,7 +184,6 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
     const settle = header ? decodePaymentResponseHeader(header) : null;
     if (c.res.status < 300 && settle?.success) {
       job.payment.settledTx = settle.transaction;
-      if (settle.payer) job.payment.payer = settle.payer;
       await settled(job);
       c.res = new Response(JSON.stringify(publicJob(job)), { status: 200, headers: c.res.headers });
     } else if (settle && !settle.success) {
@@ -226,7 +226,10 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
     const txB64 = (payload.payload as { transaction?: string }).transaction;
     const txId = txB64 ? Transaction.fromBytes(Buffer.from(txB64, "base64")).transactionId?.toString() : undefined;
     job.payment = {
-      state: "settling", txId: txId ?? "unknown", payer: job.input.seller.accountId,
+      // Whoever signed the transfer pays, not necessarily the seller; confirmed later on the
+      // mirror node before the revenue line or any refund.
+      state: "settling", txId: txId ?? "unknown",
+      payer: (txB64 && payerFromSignedTransfer(txB64, ctx.usdcTokenId)) || job.input.seller.accountId,
       amountAtomic: payload.accepted.amount, at: new Date().toISOString(),
     };
     await ctx.store.save(job);

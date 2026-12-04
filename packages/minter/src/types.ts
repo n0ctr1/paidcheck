@@ -64,7 +64,13 @@ export interface PaymentState {
   state: "settling" | "settled" | "failed";
   /** Hedera transaction id of the payment, decoded from the signed payload before settle. */
   txId: string;
+  /**
+   * Account the USDC is debited from. First read from the signed transfer in the payment
+   * payload; `payerConfirmed` once the mirror node shows the settled transfer, and only a
+   * confirmed payer is written to the ledger or refunded.
+   */
   payer: string;
+  payerConfirmed?: boolean;
   amountAtomic: string;
   settledTx?: string;
   at: string;

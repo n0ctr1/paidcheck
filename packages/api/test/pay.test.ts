@@ -42,7 +42,7 @@ function fakeFacilitator(settleOk = true) {
   return f as typeof f & FacilitatorClient;
 }
 
-async function setup(o: { settleOk?: boolean; check?: (c: MinterContext, j: MintJob) => Promise<void> } = {}) {
+async function setup(o: { settleOk?: boolean; check?: (c: MinterContext, j: MintJob) => Promise<void>; signer?: string } = {}) {
   const store = new JobStore(await mkdtemp(join(tmpdir(), "paidcheck-jobs-")));
   const ctx = {
     store, operatorAccountId: "0.0.10398276", usdcTokenId: "0.0.429274", mirrorUrl: "http://mirror.invalid",
@@ -57,7 +57,7 @@ async function setup(o: { settleOk?: boolean; check?: (c: MinterContext, j: Mint
     runJobFn: async (_c, j) => { runs.push(`${j.id}:${j.status}`); return j; },
   });
   const client = x402Client.fromConfig({
-    schemes: [{ network: "hedera:testnet", client: new ExactHederaScheme(createClientHederaSigner(PAYER, PrivateKey.generateECDSA(), { network: "hedera:testnet" })) }],
+    schemes: [{ network: "hedera:testnet", client: new ExactHederaScheme(createClientHederaSigner(o.signer ?? PAYER, PrivateKey.generateECDSA(), { network: "hedera:testnet" })) }],
   });
   const local = ((u: RequestInfo | URL, init?: RequestInit) => app.request(u instanceof URL ? u.href : u, init)) as typeof fetch;
   const pay = wrapFetchWithPayment(local, client);
@@ -98,6 +98,15 @@ describe("/mint quote and payment", () => {
     const again = await t.pay(`http://localhost/mint/${body.id}/pay`, { method: "POST" });
     expect(again.status).toBe(409);
     expect(t.facilitator.calls).toEqual({ verify: 1, settle: 1 });
+  });
+
+  it("records the account that signed the transfer as payer, even if it is not the seller", async () => {
+    const t = await setup({ signer: "0.0.777777" });
+    const { body } = await t.quote();
+    await t.pay(`http://localhost/mint/${body.id}/pay`, { method: "POST" });
+    const job = (await t.store.get(body.id))!;
+    expect(job.payment).toMatchObject({ state: "settled", payer: "0.0.777777" });
+    expect(job.payment?.payerConfirmed).toBeUndefined();
   });
 
   it("a failed settlement leaves the job quoted and starts nothing", async () => {
