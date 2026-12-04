@@ -5,7 +5,7 @@ import { sepolia } from "viem/chains";
 import { SEPOLIA_ENS_V2, ethRegistryAbi } from "@paidcheck/ens-v2";
 import { HEDERA_TESTNET_USDC, getMirrorAccount, hederaPublicClient, hederaWallet } from "@paidcheck/hedera";
 import { Hcs } from "@paidcheck/ledger";
-import { JobStore, type MinterContext } from "@paidcheck/minter";
+import { HtsPayout, JobStore, type MinterContext } from "@paidcheck/minter";
 import { readFile } from "node:fs/promises";
 
 function required(name: string): string {
@@ -51,13 +51,15 @@ export async function loadMinterContext(): Promise<MinterContext> {
     if (acct) fixturePayers.add(acct.account);
   }
 
+  const hcs = new Hcs(operatorAccountId, hederaKey, mirrorUrl);
+  const usdcTokenId = process.env.HEDERA_USDC_TOKEN_ID?.trim() || HEDERA_TESTNET_USDC;
   return {
     sepolia: { name: "sepolia", pc: sepoliaPc, wallet: sepoliaWallet, pollingInterval: 4_000 },
     hedera: {
       name: "hedera", pc: hederaPublicClient(hederaRpc), wallet: hederaWallet(hederaRpc, privateKeyToAccount(hederaKey)),
       pollingInterval: 2_000,
     },
-    hcs: new Hcs(operatorAccountId, hederaKey, mirrorUrl),
+    hcs,
     topics: deployments.topics,
     store: new JobStore(process.env.JOBS_DIR?.trim() || "data/jobs"),
     mirrorUrl,
@@ -67,6 +69,10 @@ export async function loadMinterContext(): Promise<MinterContext> {
     userRegistry,
     marginUsd: process.env.MINT_MARGIN_USD?.trim() || "0.50",
     fixturePayers,
-    usdcTokenId: process.env.HEDERA_USDC_TOKEN_ID?.trim() || HEDERA_TESTNET_USDC,
+    usdcTokenId,
+    payout: new HtsPayout(hcs.client, operatorAccountId, usdcTokenId, mirrorUrl),
+    walletDeadlineSeconds: Number(process.env.MINT_WALLET_DEADLINE_SECONDS ?? 86_400),
+    retryBaseMs: Number(process.env.MINT_RETRY_BASE_MS ?? 10_000),
+    forceFail: process.env.MINT_FORCE_FAIL?.trim() || undefined,
   };
 }
