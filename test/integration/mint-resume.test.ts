@@ -1,9 +1,10 @@
 /**
- * A mint job survives a killed process: the prepare phase is killed twice right after
+ * A mint job survives a killed process: the on-chain mint steps are killed twice right after
  * broadcasting a transaction (the worst moment: sent, receipt not yet persisted), then
  * resumed. Every step must run exactly once: the persisted transaction hashes do not
  * change and the operator nonces advance by exactly the number of job transactions.
- * Live: Hedera Testnet + Sepolia (testnet gas only, no payment).
+ * Live: Hedera Testnet + Sepolia (testnet gas only, no payment). The job is then retired:
+ * its name revoked and a note line explains its costs on the ledger.
  */
 import { spawnSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
@@ -11,12 +12,12 @@ import { describe, expect, it } from "vitest";
 import { parseEventLogs } from "viem";
 import { identityRegistryAbi } from "@paidcheck/erc8004";
 import { loadMinterContext } from "@paidcheck/api";
-import type { MintJob } from "@paidcheck/minter";
+import { retireUnpaidJob, type MintJob } from "@paidcheck/minter";
 
 const JOBS = process.env.JOBS_DIR?.trim() || "data/jobs";
 
 const run = (args: string[], crashAfter?: string) =>
-  spawnSync("npx", ["tsx", "scripts/mint-prepare.ts", ...args], {
+  spawnSync("npx", ["tsx", "scripts/mint-steps.ts", ...args], {
     env: { ...process.env, ...(crashAfter ? { MINT_CRASH_AFTER_BROADCAST: crashAfter } : {}) },
     encoding: "utf8",
     timeout: 600_000,
@@ -57,7 +58,7 @@ describe("mint job resume after a killed process", () => {
     const r3 = run([j1.id]);
     expect(r3.status, r3.stderr + r3.stdout).toBe(0);
     const j3 = jobFor(name);
-    expect(j3.status).toBe("prepared");
+    expect(r3.stdout).toContain("minted");
     expect(j3.txs["hedera.register"]!.hash).toBe(registerHash);
     expect(j3.txs["sepolia.deployResolver"]!.hash).toBe(deployHash);
 
@@ -91,6 +92,9 @@ describe("mint job resume after a killed process", () => {
       await new Promise((r) => setTimeout(r, 3_000));
     }
     for (const k of keys) expect(counts.get(k), k).toBe(1);
+
+    await retireUnpaidJob(ctx, j3, "crash/resume test");
+    expect(j3.status).toBe("abandoned");
     ctx.hcs.close();
   }, 900_000);
 });
