@@ -12,5 +12,9 @@
   "topics": {
     "ledger": "0.0.11722272",
     "verdicts": "0.0.11722273"
+  },
+  "self": {
+    "agentId": "232",
+    "name": "paidcheck.eth"
   }
 }
