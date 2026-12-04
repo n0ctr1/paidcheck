@@ -1,0 +1,17 @@
+{
+  "name": "paidcheck",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run --project unit",
+    "test:integration": "vitest run --project integration",
+    "m0:spike": "tsx scripts/m0-spike.ts"
+  }
+}
