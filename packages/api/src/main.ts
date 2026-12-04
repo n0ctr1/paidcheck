@@ -10,4 +10,9 @@ const { app, sweep } = createApp(ctx, { facilitator, quotesPerMinute: Number(pro
 await sweep();
 setInterval(() => void sweep().catch((e) => console.error("sweep:", e)), 30_000);
 const port = Number(process.env.PORT ?? 8787);
-serve({ fetch: app.fetch, port }, () => console.log(`paidcheck api on :${port} (payTo ${ctx.operatorAccountId}, parent ${ctx.parentName})`));
+// Loopback by default: in production a reverse proxy (Caddy) terminates TLS and sets
+// X-Forwarded-For from the real peer, which the per-IP quote limit relies on.
+const hostname = process.env.HOST?.trim() || "127.0.0.1";
+serve({ fetch: app.fetch, port, hostname }, () =>
+  console.log(`paidcheck api on ${hostname}:${port} (payTo ${ctx.operatorAccountId}, parent ${ctx.parentName})`),
+);
