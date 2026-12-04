@@ -2,7 +2,7 @@
  * bindkit: seller CLI for paidcheck /mint.
  *
  *   npx tsx packages/bindkit/src/cli.ts mint --label <label> --endpoint <https url> \
- *     --context "<agent-context>" --account 0.0.x [--key-env SELLER_PRIVATE_KEY] [--max-usd 5] [--api http://localhost:8787]
+ *     --context "<agent-context>" --account 0.0.x [--key-env SELLER_PRIVATE_KEY] [--max-usd 5] [--api https://api.paidcheck.dev]
  *
  * The key is read from the named environment variable and never leaves this process.
  */
@@ -14,7 +14,7 @@ import { mint } from "./mint.js";
 const { positionals, values } = parseArgs({
   allowPositionals: true,
   options: {
-    api: { type: "string", default: process.env.PAIDCHECK_API ?? "http://localhost:8787" },
+    api: { type: "string", default: process.env.PAIDCHECK_API ?? "https://api.paidcheck.dev" },
     label: { type: "string" },
     endpoint: { type: "string" },
     context: { type: "string" },
