@@ -12,6 +12,7 @@ import { hederaPublicClient, hederaWallet } from "@paidcheck/hedera";
 import { assertEcdsaSeller } from "./preflight.js";
 import { signOwnedAccountConsent } from "./consent.js";
 import { agentWalletDeadline, signAgentWallet } from "./agentWallet.js";
+import { delegate } from "./delegate.js";
 
 export interface MintOptions {
   api: string;
@@ -60,6 +61,7 @@ async function waitFor(o: MintOptions, id: string, until: (s: string) => boolean
  * 5. wait for the paid mint job; if it fails on paidcheck's side the payment is refunded
  * 6. setAgentWallet from the seller's own key (AgentWalletSet EIP-712, 5-minute deadline)
  * 7. wait for the verdict and paidcheck:bound
+ * 8. ERC-8478 payee delegation for the 0.0.x payTo, signed after setAgentWallet (delegate.ts)
  */
 export async function mint(o: MintOptions) {
   const log = o.log ?? console.log;
@@ -133,5 +135,9 @@ export async function mint(o: MintOptions) {
   job = await waitFor(o, id, (s) => TERMINAL.has(s), log);
   if (job.status !== "done") throw new Error(`mint ended ${job.status}: ${job.error ?? ""} ${job.refund ? `refund ${job.refund.tx}` : ""}`);
   log(`7. ${name} bound: verdict ${job.verdict.topicId}@${job.verdict.sequence}`);
-  return { job };
+  log("8. ERC-8478 payee delegation");
+  const { file } = await delegate({
+    api: o.api, name, sellerKey: o.sellerKey, sellerAccountId: o.sellerAccountId, mirrorUrl: o.mirrorUrl, hederaRpc: o.hederaRpc, log,
+  });
+  return { job, delegationFile: file };
 }
