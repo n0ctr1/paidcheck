@@ -8,9 +8,9 @@ import type { MintJob } from "./types.js";
 
 /**
  * Gas per step when no earlier job measured it. Values are gasUsed from the M2 live runs
- * (jobs 6bc3a516826028a5, 2659bc3dd009c9a7, 5d902917bd1c9306); on Hedera the receipt's
- * gasUsed equals what the mirror node reports as charged (checked against
- * /api/v1/contracts/results/{hash}). finalize and fundSeller were not measured yet.
+ * (jobs 6bc3a516826028a5, 2659bc3dd009c9a7, 5d902917bd1c9306; finalize from the first paid
+ * mint, 5cf3315a94ff50bd); on Hedera the receipt's gasUsed equals what the mirror node reports
+ * as charged (checked against /api/v1/contracts/results/{hash}). fundSeller is not measured yet.
  */
 export const GAS_BOOTSTRAP: Record<string, bigint> = {
   "hedera.register": 106_883n,
@@ -18,7 +18,7 @@ export const GAS_BOOTSTRAP: Record<string, bigint> = {
   "sepolia.deployResolver": 3_198_949n,
   "sepolia.registerName": 385_333n,
   "hedera.transferAgent": 46_392n,
-  "sepolia.finalize": 200_000n,
+  "sepolia.finalize": 626_533n,
   "hedera.fundSeller": 30_000n,
 };
 /** HCS submissions in one mint: revenue, ~8 cost/funding lines, 2 HCS fee lines, verdict, refund headroom. */
