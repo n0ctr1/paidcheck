@@ -18,8 +18,11 @@ export interface FixtureConfig {
   asset: string;
   /** Price in the asset's smallest unit. */
   amount: string;
-  /** The honest seller's Hedera account (its agent wallet's alias). */
-  sellerPayTo: string;
+  /**
+   * The honest seller's payTo: its own account, or (for the demo of watch) whatever the
+   * seller has switched it to. Read per request.
+   */
+  sellerPayTo: string | (() => Promise<string>);
   impostorPayTo: string;
   /** CAIP-10 registry and agent id of the honest seller (from its finished /mint). */
   registry: string;
@@ -43,7 +46,7 @@ export function mountFixtures(app: Hono, server: x402ResourceServer, cfg: Fixtur
   // One object shared with the x402 route config: updated before each request below.
   const erc8004: { registry: string; agentId: string; delegation: unknown } = { registry: cfg.registry, agentId: cfg.agentId, delegation: null };
   const extra = { erc8004 };
-  const option = (payTo: string) => ({ scheme: "exact", network: cfg.network as `${string}:${string}`, payTo, price: { amount: cfg.amount, asset: cfg.asset }, extra });
+  const option = (payTo: string | (() => Promise<string>)) => ({ scheme: "exact", network: cfg.network as `${string}:${string}`, payTo: typeof payTo === "string" ? payTo : () => payTo(), price: { amount: cfg.amount, asset: cfg.asset }, extra });
   const paid: MiddlewareHandler = paymentMiddleware({
     "GET /fixtures/weather": { accepts: option(cfg.sellerPayTo), resource: `${cfg.publicBaseUrl}/fixtures/weather`, description: `${NOTICE} (honest seller)`, mimeType: "application/json" },
     "GET /fixtures/impostor/weather": { accepts: option(cfg.impostorPayTo), resource: `${cfg.publicBaseUrl}/fixtures/impostor/weather`, description: `${NOTICE} (impostor: payTo rewritten)`, mimeType: "application/json" },

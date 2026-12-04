@@ -13,7 +13,7 @@
       if (v == null || v === false) continue;
       if (k === "class") n.className = v; else n.setAttribute(k, v);
     }
-    for (const k of kids.flat()) if (k != null && k !== false) n.append(k instanceof Node ? k : String(k));
+    for (const k of kids.flat(Infinity)) if (k != null && k !== false) n.append(k instanceof Node ? k : String(k));
     return n;
   }
   const link = (href, text) => el("a", { href, target: "_blank", rel: "noopener" }, text);
@@ -111,18 +111,32 @@
   }
 
   // ---- 03: agents ----
+  /** paidcheck:bound as watch keeps it, and what the last re-check of the live 402 found. */
+  function watchCell(w) {
+    if (!w) return el("span", { class: "dim" }, "not yet");
+    const last = w.last;
+    const seen = last ? (last.ok ? `${last.tier} ${new Date(last.at).toLocaleTimeString()}` : "endpoint not read") : "";
+    const change = w.history && w.history.length ? w.history[w.history.length - 1] : null;
+    return [
+      el("span", { class: `tag ${w.state === "bound" ? "real" : "fixture"}` }, w.state),
+      " ", el("span", { class: "dim" }, seen),
+      change ? [" ", topicRef(change.verdict.replace("@", "/"))] : "",
+    ];
+  }
+
   function renderAgents(state) {
     const box = $("agents-table");
     const a = state.agents;
     if (!Array.isArray(a)) return box.replaceChildren(el("p", { class: "wait" }, `could not read agents: ${a && a.error}`));
     if (!a.length) return box.replaceChildren(el("p", { class: "wait" }, "no agents yet"));
     box.replaceChildren(el("table", {},
-      el("tr", {}, el("th", {}, "Name"), el("th", {}, "ERC-8004"), el("th", {}, "Paid on"), el("th", {}, "Verdict"), el("th", {}, "Mint payment"), el("th", { class: "r" }, "Paid")),
+      el("tr", {}, el("th", {}, "Name"), el("th", {}, "ERC-8004"), el("th", {}, "Paid on"), el("th", {}, "Verdict"), el("th", {}, "Watch"), el("th", {}, "Mint payment"), el("th", { class: "r" }, "Paid")),
       a.map((x) => el("tr", {},
         el("td", {}, x.name, " ", x.fixture ? el("span", { class: "tag fixture" }, "fixture") : el("span", { class: "tag real" }, "external")),
         el("td", {}, `#${x.agentId}`),
         el("td", {}, link(`${HASHSCAN}/account/${x.seller}`, x.seller)),
         el("td", {}, topicRef(x.verdict)),
+        el("td", {}, watchCell(x.watch)),
         el("td", {}, txLink(x.mintTx)),
         el("td", { class: "r" }, x.paidUsd ? usd(x.paidUsd) : "")))));
   }

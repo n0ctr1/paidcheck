@@ -13,6 +13,7 @@ import type { Hono } from "hono";
 import { cors } from "hono/cors";
 import type { HcsMessage, LedgerEntry } from "@paidcheck/ledger";
 import { errorMessage, type MinterContext } from "@paidcheck/minter";
+import type { Watch } from "./watch.js";
 import { checkRequirement, parsePaymentRequired, type CheckContext, type CheckReport } from "@paidcheck/readers";
 
 export const PUBLIC_ORIGINS = (process.env.PUBLIC_ORIGINS ?? "https://paidcheck.dev,http://localhost:8090")
@@ -90,6 +91,7 @@ export interface DemoCase { path: string; url: string; requirement: unknown; rep
 export function mountPublic(app: Hono, ctx: MinterContext, opts: {
   checkPriceUsd: string;
   getCheckCtx: () => CheckContext;
+  watch?: Watch;
   publicBaseUrl: string;
   self?: { agentId: string; name: string };
   fixturePaths?: { honest: string; impostor: string };
@@ -98,8 +100,12 @@ export function mountPublic(app: Hono, ctx: MinterContext, opts: {
 
   const agents = cached(30_000, async () => {
     const jobs = (await ctx.store.list()).filter((j) => j.status === "done" && j.agentId);
+    const watched = new Map((await opts.watch?.all() ?? []).map((w) => [w.jobId, w.watch]));
     return jobs
       .map((j) => ({
+        watch: watched.get(j.id) ? {
+          state: watched.get(j.id)!.state, last: watched.get(j.id)!.last ?? null, history: watched.get(j.id)!.history.slice(-5),
+        } : null,
         name: j.name, agentId: j.agentId!, seller: j.input.seller.accountId, endpoint: j.input.endpoint,
         verdict: j.verdict ? `${j.verdict.topicId}/${j.verdict.sequence}` : null,
         mintTx: j.payment?.settledTx ?? j.payment?.txId ?? null,

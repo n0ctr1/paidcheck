@@ -15,17 +15,26 @@ const fixtureName = `${process.env.FIXTURE_LABEL?.trim() || "weather"}.${ctx.par
 const fixtureJob = (await ctx.store.list()).find((j) => j.name === fixtureName && j.status === "done" && j.agentId);
 const fixtures = fixtureJob ? {
   network: "hedera:testnet", asset: ctx.usdcTokenId, amount: process.env.FIXTURE_PRICE_ATOMIC?.trim() || "1000",
-  sellerPayTo: fixtureJob.input.seller.accountId,
+  // Demo of watch: the fixture seller "moves" its payTo by writing {"sellerPayTo":"0.0.x"} to
+  // FIXTURE_STATE_FILE on the server (no HTTP control surface); removing the file restores it.
+  sellerPayTo: async () => {
+    const raw = await readFile(process.env.FIXTURE_STATE_FILE?.trim() || "data/fixture-state.json", "utf8").catch(() => null);
+    const moved = raw ? (JSON.parse(raw) as { sellerPayTo?: string }).sellerPayTo : undefined;
+    return moved && /^0\.0\.\d+$/.test(moved) ? moved : fixtureJob.input.seller.accountId;
+  },
   impostorPayTo: process.env.FIXTURE_IMPOSTOR_PAYTO?.trim() || "0.0.10399372",
   registry: `eip155:296:${ERC8004_TESTNET.identityRegistry}`, agentId: fixtureJob.agentId!,
   publicBaseUrl,
   delegation: async () => (await ctx.store.get(fixtureJob.id))?.delegation?.value ?? null,
 } : undefined;
 console.log(fixtures ? `fixtures: ${fixtureName} agent ${fixtures.agentId}` : `fixtures: off (no finished mint of ${fixtureName})`);
-const { app, sweep } = createApp(ctx, { facilitator, fixtures, publicBaseUrl, self, quotesPerMinute: Number(process.env.QUOTE_RATE_PER_MIN ?? 10) });
+const { app, sweep, watch } = createApp(ctx, { facilitator, fixtures, publicBaseUrl, self, quotesPerMinute: Number(process.env.QUOTE_RATE_PER_MIN ?? 10) });
 // Resume unfinished jobs now, then keep checking (waiting jobs need the seller's setAgentWallet).
 await sweep();
 setInterval(() => void sweep().catch((e) => console.error("sweep:", e)), 30_000);
+// Watch: re-check every issued identity and keep paidcheck:bound honest.
+const watchEvery = Number(process.env.WATCH_INTERVAL_SECONDS ?? 20) * 1000;
+setInterval(() => void watch.run().catch((e) => console.error("watch:", e)), watchEvery);
 const port = Number(process.env.PORT ?? 8787);
 // Loopback by default: in production a reverse proxy (Caddy) terminates TLS and sets
 // X-Forwarded-For from the real peer, which the per-IP quote limit relies on.

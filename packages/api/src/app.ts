@@ -28,6 +28,7 @@ import { CHECK_PRICE_ATOMIC, CheckStore, afterCheckSettled, checkContextFrom, ch
 import { mountFixtures, type FixtureConfig } from "@paidcheck/fixtures";
 import { mountPublic } from "./public.js";
 import { FeeBook } from "./fees.js";
+import { Watch } from "./watch.js";
 import { formatUnits } from "@paidcheck/ledger";
 import { SerialQueue } from "./queue.js";
 import { RateLimiter, clientIp, rateLimit } from "./ratelimit.js";
@@ -52,6 +53,8 @@ export interface AppOptions {
   checksDir?: string;
   /** State of the HCS fee book (data/hcs-fees.json). */
   feesFile?: string;
+  /** Where watch records are kept (data/watch). */
+  watchDir?: string;
   /** Demo fixtures (honest seller and impostor), when their identity exists. */
   fixtures?: FixtureConfig;
   /** Public origin of the API and paidcheck's own identity, for GET /public/state. */
@@ -105,9 +108,16 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
   };
 
   const checks = new CheckStore(opts.checksDir ?? process.env.CHECKS_DIR?.trim() ?? "data/checks");
+  let checkCtx: CheckContext | undefined;
+  const getCheckCtx = () => (checkCtx ??= opts.checkCtx ?? checkContextFrom(ctx));
+  const watch = new Watch(ctx, getCheckCtx, opts.watchDir ?? process.env.WATCH_DIR?.trim() ?? "data/watch");
   const jobIntents = async () => (await ctx.store.list()).flatMap((j) => Object.values(j.hcs));
   const fees = new FeeBook(opts.feesFile ?? process.env.HCS_FEES_FILE?.trim() ?? "data/hcs-fees.json", ctx, {
-    messages: async () => [...(await jobIntents()), ...(await checks.all()).flatMap((r) => Object.values(r.hcs))],
+    messages: async () => [
+      ...(await jobIntents()),
+      ...(await checks.all()).flatMap((r) => Object.values(r.hcs)),
+      ...(await watch.all()).flatMap((w) => Object.values(w.hcs)),
+    ],
     bookedBefore: jobIntents,
   });
 
@@ -278,8 +288,6 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
   };
   app.use("/check", checkBookkeeping, paid);
   if (opts.fixtures) mountFixtures(app, server, opts.fixtures);
-  let checkCtx: CheckContext | undefined;
-  const getCheckCtx = () => (checkCtx ??= opts.checkCtx ?? checkContextFrom(ctx));
   app.post("/check", checkHandler(ctx, getCheckCtx));
 
   /** Free: the finished mint of a name (for sellers renewing their delegation). */
@@ -325,7 +333,7 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
   });
   mountPublic(app, ctx, {
     checkPriceUsd: formatUnits(CHECK_PRICE_ATOMIC, 6),
-    getCheckCtx, publicBaseUrl: opts.publicBaseUrl ?? "https://api.paidcheck.dev", self: opts.self,
+    getCheckCtx, watch, publicBaseUrl: opts.publicBaseUrl ?? "https://api.paidcheck.dev", self: opts.self,
     fixturePaths: opts.fixtures ? { honest: "/fixtures/weather", impostor: "/fixtures/impostor/weather" } : undefined,
   });
 
@@ -348,5 +356,5 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
     return c.json({ status: "settling" }, 200);
   });
 
-  return { app, sweep, kick, fees };
+  return { app, sweep, kick, fees, watch };
 }
