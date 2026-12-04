@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="paidcheck-api" content="https://api.paidcheck.dev">
+<title>paidcheck: who gets paid?</title>
+<meta name="description" content="Payee identity for x402 agents on Hedera: ENS name, ERC-8004 registration and a bound payTo, checked before every signature.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="page">
+  <div class="bar grid">
+    <div class="name">paidcheck</div>
+    <div class="meta">Payee identity for x402 agents on Hedera · ENS · ERC-8004 · ERC-8478</div>
+    <nav><a href="#demo">Demo</a><a href="#agents">Agents</a><a href="#book">Book</a><a href="https://github.com/n0ctr1/paidcheck">GitHub</a></nav>
+  </div>
+
+  <div class="hero grid">
+    <h1>Who gets<br>paid<span class="sig">?</span></h1>
+    <div class="side">
+      <p>Your agent takes <code>payTo</code> from the 402 response. So does anyone who can rewrite it.</p>
+      <p>paidcheck answers one question before the signature: does this address belong to the agent you meant to pay.</p>
+      <div class="live" id="live"><i></i><span>connecting to the API</span></div>
+    </div>
+  </div>
+
+  <div class="sec grid" id="demo">
+    <div class="num">01</div>
+    <div class="ttl">The response says where the money goes.<small>Two live test services answer with the same identity metadata. One of them has had <code>payTo</code> rewritten.</small></div>
+    <div class="body"><pre class="diff" id="diff"><span class="wait">reading both 402 answers…</span></pre></div>
+  </div>
+
+  <div class="sec grid">
+    <div class="num">02</div>
+    <div class="ttl">The identity says where it should go.<small>Registry, registration file and ENS records, read at one block on each chain. These are the results of checking both answers just now.</small></div>
+    <div class="body">
+      <div id="cheques"><p class="wait">checking…</p></div>
+      <p class="caption" id="demo-caption"></p>
+    </div>
+  </div>
+
+  <div class="tiers">
+    <div class="ok"><b>bound</b><span>The account is the agent's. Sign.</span></div>
+    <div><b>unbound</b><span>Nothing vouches for it. Your policy.</span></div>
+    <div class="on"><b>mismatch</b><span>It contradicts the identity. Never sign.</span></div>
+    <div><b>not-read</b><span>No fresh data, no green light.</span></div>
+  </div>
+
+  <div class="cols grid">
+    <div class="c" id="sellers">
+      <h2>Sellers: get an identity</h2>
+      <p>One x402 payment gives your agent a name under <span data-k="parent">paidcheck.eth</span>, an ERC-8004 record on Hedera and a bound payTo. The price is gas plus a <span data-k="margin">fixed</span> margin<span data-k="lastmint"></span>; a failed mint is refunded. You sign locally and your keys stay with you.</p>
+<pre>npm run bindkit -- mint --label myagent \
+  --endpoint https://myagent.example/x402 \
+  --account 0.0.1234567</pre>
+    </div>
+    <div class="c" id="buyers">
+      <h2>Buyers: check before you sign</h2>
+      <p>A hook on your x402 client asks <code>/check</code> (<span data-k="check">priced per call</span>) and refuses to sign anything but a bound payee. Every report names the blocks it read, so you can re-derive it yourself.</p>
+<pre>withPaidcheck(client, { checkFetch })
+const pay = wrapFetchWithPayment(fetch, client)
+await pay(url) <span class="dim">// mismatch: never signed</span></pre>
+    </div>
+  </div>
+
+  <div class="sec grid" id="agents">
+    <div class="num">03</div>
+    <div class="ttl">Agents under <span data-k="parent">paidcheck.eth</span><small>Every finished mint. Fixture agents are paidcheck's own test services.</small></div>
+    <div class="body scroll" id="agents-table"><p class="wait">reading…</p></div>
+  </div>
+
+  <div class="sec grid" id="book">
+    <div class="num">04</div>
+    <div class="ttl">Book<small>Every revenue, cost, refund and seed line is a message on the HCS ledger topic, read back here from the mirror node. Fixture payments are never revenue.</small></div>
+    <div class="body">
+      <div class="totals" id="totals"></div>
+      <div class="scroll" id="book-table"><p class="wait">reading the ledger…</p></div>
+    </div>
+  </div>
+
+  <div class="std grid">
+    <div><b>ERC-8478</b><span>payee binding to ERC-8004, checked against the published test vectors</span></div>
+    <div><b>ENSIP-25 · 26 · 28 · 31</b><span>registry link, endpoints, accounts with consent, payment preference</span></div>
+    <div><b>Hedera</b><span>x402 in USDC; ledger and verdicts on HCS</span></div>
+    <div><b><a id="api-link" href="#">API</a></b><span id="topic-links"></span></div>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

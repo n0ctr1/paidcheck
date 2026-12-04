@@ -1,0 +1,6 @@
+{
+  "name": "@paidcheck/web",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Static public page for paidcheck.dev; every value is read from GET /public/state at runtime"
+}
