@@ -73,10 +73,24 @@ describe("mint job resume after a killed process", () => {
     expect(await ctx.sepolia.pc.getTransactionCount({ address: ctx.sepolia.wallet.account.address, blockTag: "pending" }))
       .toBe(nonce0.sepolia + count("sepolia"));
 
-    // Each ledger line exists on HCS under its idempotency key.
+    // Each ledger line is on HCS exactly once under its idempotency key (waits for mirror lag).
     const keys = Object.keys(j3.hcs);
     expect(keys.length).toBeGreaterThan(0);
-    for (const k of keys) expect(await ctx.hcs.findByKey(ctx.topics.ledger, k)).not.toBeNull();
+    const counts = new Map<string, number>();
+    for (let i = 0; i < 20; i++) {
+      counts.clear();
+      const res = await fetch(`${ctx.mirrorUrl.replace(/\/$/, "")}/api/v1/topics/${ctx.topics.ledger}/messages?order=desc&limit=100`);
+      const { messages } = (await res.json()) as { messages: { message: string }[] };
+      for (const m of messages) {
+        try {
+          const k = JSON.parse(Buffer.from(m.message, "base64").toString("utf8")).k as string;
+          counts.set(k, (counts.get(k) ?? 0) + 1);
+        } catch { /* not ours */ }
+      }
+      if (keys.every((k) => counts.has(k))) break;
+      await new Promise((r) => setTimeout(r, 3_000));
+    }
+    for (const k of keys) expect(counts.get(k), k).toBe(1);
     ctx.hcs.close();
   }, 900_000);
 });
