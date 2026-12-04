@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
-    "m0:spike": "tsx scripts/m0-spike.ts"
+    "m0:spike": "tsx scripts/m0-spike.ts",
+    "m1:agent": "tsx scripts/m1-agent.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
