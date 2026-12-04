@@ -7,6 +7,7 @@ import { ExactHederaScheme } from "@x402/hedera/exact/server";
 import {
   JobStore,
   MintInputError,
+  PAYEE_NETWORK,
   assertMintInput,
   assertNameAvailable,
   errorMessage,
@@ -20,7 +21,9 @@ import {
   type MintJob,
   type MinterContext,
 } from "@paidcheck/minter";
-import type { CheckContext } from "@paidcheck/readers";
+import { checkRequirement, type CheckContext } from "@paidcheck/readers";
+import { ERC8004_TESTNET } from "@paidcheck/erc8004";
+import { HEDERA_TESTNET_CHAIN_ID } from "@paidcheck/hedera";
 import { CHECK_PRICE_ATOMIC, CheckStore, afterCheckSettled, checkContextFrom, checkHandler, writeCheckRevenue, type CheckRecord } from "./check.js";
 import { mountFixtures, type FixtureConfig } from "@paidcheck/fixtures";
 import { mountPublic } from "./public.js";
@@ -62,11 +65,14 @@ export function publicJob(job: MintJob) {
     agentId: job.agentId,
     resolver: job.resolver,
     seller: job.input.seller,
+    endpoint: job.input.endpoint,
     quote: job.quote,
     verdict: job.verdict,
     payment: job.payment && { state: job.payment.state, payer: job.payment.payer, tx: job.payment.settledTx ?? job.payment.txId },
     refund: job.refund && { state: job.refund.state, tx: job.refund.txId, amountAtomic: job.refund.amountAtomic },
     failures: job.failures,
+    delegation: job.delegation?.value ?? null,
+    delegationValidUntil: job.delegation?.validUntil ?? null,
     txs: Object.fromEntries(Object.entries(job.txs).map(([k, t]) => [k, { chain: t.chain, hash: t.hash, status: t.status }])),
   };
 }
@@ -266,6 +272,48 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
   let checkCtx: CheckContext | undefined;
   const getCheckCtx = () => (checkCtx ??= opts.checkCtx ?? checkContextFrom(ctx));
   app.post("/check", checkHandler(ctx, getCheckCtx));
+
+  /** Free: the finished mint of a name (for sellers renewing their delegation). */
+  app.get("/agents/:name", async (c) => {
+    const job = (await ctx.store.list()).find((j) => j.name === c.req.param("name") && j.status === "done");
+    return job ? c.json(publicJob(job)) : c.json({ error: "no finished mint of that name" }, 404);
+  });
+
+  /**
+   * Free: keep the seller's ERC-8478 payee delegation for a finished mint. It is accepted only
+   * if the strict ERC-8478 check of the seller's own payee, with this delegation, reads
+   * verified-delegation at the latest block: the same check every buyer's /check makes.
+   */
+  app.post("/mint/:id/delegation", rateLimit(ipLimit, clientIp), async (c) => {
+    const job = await ctx.store.get(c.req.param("id"));
+    if (!job) return c.json({ error: "not found" }, 404);
+    if (job.status !== "done" || !job.agentId) return c.json({ error: `job is ${job.status}` }, 409);
+    const body = (await c.req.json().catch(() => null)) as { delegation?: { message?: unknown; signature?: unknown } } | null;
+    const d = body?.delegation;
+    if (!d || typeof d.message !== "object" || !d.message || typeof d.signature !== "string") return c.json({ error: "body must be { delegation: { message, signature } }" }, 400);
+    const requirement = {
+      scheme: "exact", network: PAYEE_NETWORK, asset: ctx.usdcTokenId, amount: "0", payTo: job.input.seller.accountId,
+      extra: { erc8004: { registry: `eip155:${HEDERA_TESTNET_CHAIN_ID}:${ERC8004_TESTNET.identityRegistry}`, agentId: job.agentId, delegation: d as never } },
+    };
+    let report;
+    try {
+      report = await checkRequirement(getCheckCtx(), requirement, job.input.endpoint);
+    } catch (e) {
+      return c.json({ error: `check failed: ${errorMessage(e)}` }, 503);
+    }
+    const a = report.erc8478;
+    if (a.outcome !== "verified-delegation") {
+      return c.json({ error: `delegation not accepted: ${a.outcome}${a.delegationRule ? ` (${a.delegationRule})` : ""}${a.notRead ? ` (not read: ${a.notRead})` : ""}`, erc8478: a }, a.outcome === "not-read" ? 503 : 400);
+    }
+    const fresh = await ctx.store.get(job.id);
+    fresh!.delegation = {
+      value: d as { message: Record<string, string>; signature: `0x${string}` },
+      validUntil: new Date(Number((d.message as { validUntil: string }).validUntil) * 1000).toISOString(),
+      checkedAt: report.checkedAt, readAt: report.readAt.map((x) => `${x.chain}@${x.block}`),
+    };
+    await ctx.store.save(fresh!);
+    return c.json(publicJob(fresh!), 200);
+  });
   mountPublic(app, ctx, {
     checkPriceUsd: formatUnits(CHECK_PRICE_ATOMIC, 6),
     getCheckCtx, publicBaseUrl: opts.publicBaseUrl ?? "https://api.paidcheck.dev", self: opts.self,

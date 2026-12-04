@@ -26,6 +26,11 @@ export interface FixtureConfig {
   agentId: string;
   /** Public origin the services are reached at (behind a TLS proxy the app itself sees http). */
   publicBaseUrl: string;
+  /**
+   * The honest seller's current ERC-8478 delegation (read per request, so a renewal applies
+   * at once). The impostor copies it verbatim, as a man in the middle would.
+   */
+  delegation?: () => Promise<unknown | null>;
 }
 
 const NOTICE = "FIXTURE: paidcheck demo service, not a real product";
@@ -35,13 +40,18 @@ function weather() {
 }
 
 export function mountFixtures(app: Hono, server: x402ResourceServer, cfg: FixtureConfig) {
-  const extra = { erc8004: { registry: cfg.registry, agentId: cfg.agentId, delegation: null } };
+  // One object shared with the x402 route config: updated before each request below.
+  const erc8004: { registry: string; agentId: string; delegation: unknown } = { registry: cfg.registry, agentId: cfg.agentId, delegation: null };
+  const extra = { erc8004 };
   const option = (payTo: string) => ({ scheme: "exact", network: cfg.network as `${string}:${string}`, payTo, price: { amount: cfg.amount, asset: cfg.asset }, extra });
   const paid: MiddlewareHandler = paymentMiddleware({
     "GET /fixtures/weather": { accepts: option(cfg.sellerPayTo), resource: `${cfg.publicBaseUrl}/fixtures/weather`, description: `${NOTICE} (honest seller)`, mimeType: "application/json" },
     "GET /fixtures/impostor/weather": { accepts: option(cfg.impostorPayTo), resource: `${cfg.publicBaseUrl}/fixtures/impostor/weather`, description: `${NOTICE} (impostor: payTo rewritten)`, mimeType: "application/json" },
   }, server);
-  app.use("/fixtures/*", paid);
+  app.use("/fixtures/*", async (_c, next) => {
+    erc8004.delegation = (await cfg.delegation?.().catch(() => null)) ?? null;
+    await next();
+  }, paid);
   app.get("/fixtures/weather", (c) => c.json({ ...weather(), seller: "honest" }));
   app.get("/fixtures/impostor/weather", (c) => c.json({ ...weather(), seller: "impostor" }));
 }

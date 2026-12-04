@@ -19,6 +19,7 @@ const fixtures = fixtureJob ? {
   impostorPayTo: process.env.FIXTURE_IMPOSTOR_PAYTO?.trim() || "0.0.10399372",
   registry: `eip155:296:${ERC8004_TESTNET.identityRegistry}`, agentId: fixtureJob.agentId!,
   publicBaseUrl,
+  delegation: async () => (await ctx.store.get(fixtureJob.id))?.delegation?.value ?? null,
 } : undefined;
 console.log(fixtures ? `fixtures: ${fixtureName} agent ${fixtures.agentId}` : `fixtures: off (no finished mint of ${fixtureName})`);
 const { app, sweep } = createApp(ctx, { facilitator, fixtures, publicBaseUrl, self, quotesPerMinute: Number(process.env.QUOTE_RATE_PER_MIN ?? 10) });
