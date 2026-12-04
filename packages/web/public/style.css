@@ -47,10 +47,17 @@ code { font: .92em var(--mono); }
 .diff { font: 14px/1.75 var(--mono); white-space: pre; overflow-x: auto; margin: 0 0 8px; background: none; color: var(--ink); padding: 0; }
 .diff .dim { color: var(--grey); }
 .diff .del { background: #ffe1d4; text-decoration: line-through; text-decoration-color: var(--sig); }
-.diff .add { background: #e9e9e4; }
+.diff .add { background: #ffe1d4; box-shadow: inset 3px 0 0 var(--sig); }
+
+/* two columns: honest seller | impostor */
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.side402 { border-top: 2px solid var(--ink); padding-top: 14px; min-width: 0; }
+.label402 { font-weight: 700; font-size: 15px; margin-bottom: 14px; }
+.label402 .dim { font: 12px var(--mono); font-weight: 400; margin-left: 6px; }
+.diff .same { background: #e9e9e4; }
 
 /* cheques with stamps */
-.cheque { position: relative; background: var(--paper); border: 1px solid #d6cdb6; padding: 26px 30px 22px; margin: 0 0 16px;
+.cheque { position: relative; background: var(--paper); border: 1px solid #d6cdb6; padding: 26px 30px 22px; margin: 0; min-width: 0;
   background-image: repeating-linear-gradient(135deg, transparent 0 7px, rgba(27,26,23,.025) 7px 8px); }
 .cheque .row { display: grid; grid-template-columns: 1fr auto; gap: 24px; align-items: end; }
 .cheque .two { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-top: 18px; }
@@ -58,14 +65,15 @@ code { font: .92em var(--mono); }
 .cheque .line { border-bottom: 1px solid var(--ink); padding: 6px 0 4px; font: 16px/1.3 var(--mono); overflow-wrap: anywhere; }
 .cheque .payee { font-size: 21px; }
 .cheque .amount { border: 1px solid var(--ink); padding: 8px 14px; font: 16px var(--mono); white-space: nowrap; }
-.cheque .micr { margin-top: 22px; padding-right: 230px; font: 13px/1.5 var(--mono); letter-spacing: .1em; color: #3a372f; }
+.cheque .micr { margin-top: 22px; padding-right: 190px; font: 13px/1.5 var(--mono); letter-spacing: .1em; color: #3a372f; }
+.cheque .src { padding-right: 190px; }
 .cheque.forged .acct { text-decoration: line-through; text-decoration-color: var(--bad); text-decoration-thickness: 2px; }
 .stamp { position: absolute; right: 34px; bottom: 16px; transform: rotate(-8deg); border: 3px solid currentColor; padding: 6px 14px 4px;
   font: 700 24px/1 var(--mono); letter-spacing: .14em; opacity: .88; text-transform: uppercase; }
 .stamp.bound { color: var(--ok); }
 .stamp.mismatch { color: var(--bad); }
 .stamp.unbound, .stamp.not-read { color: #6b665b; }
-.caption { font: 13px/1.6 var(--mono); color: var(--grey); overflow-wrap: anywhere; }
+.caption { font: 13px/1.6 var(--mono); color: var(--grey); overflow-wrap: anywhere; margin-top: 14px; }
 
 .tiers { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--line); }
 .tiers div { padding: 34px 28px 38px; border-right: 1px solid var(--line); }
@@ -118,8 +126,9 @@ td.nw { white-space: nowrap; }
   .cols { row-gap: 0; }
   .bar nav { justify-content: flex-start; }
   .cheque .two, .cheque .row { grid-template-columns: 1fr; }
+  .pair { grid-template-columns: 1fr; }
   .cheque .amount { justify-self: start; }
   .cheque { padding: 20px 18px; }
-  .cheque .micr { padding-right: 0; }
+  .cheque .micr, .cheque .src { padding-right: 0; }
   .stamp { position: static; display: inline-block; margin: 4px 0 18px; }
 }

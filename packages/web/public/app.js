@@ -47,28 +47,30 @@
 
   // ---- 01: the two 402 answers as a diff ----
   function renderDiff(demo) {
-    const pre = $("diff");
-    pre.replaceChildren();
+    const box = $("diff");
     const h = demo && demo.honest && demo.honest.requirement;
     const i = demo && demo.impostor && demo.impostor.requirement;
-    if (!h || !i) {
-      pre.append(el("span", { class: "wait" }, "the demo services are not answering right now"));
-      return;
-    }
-    const e = (h.extra && h.extra.erc8004) || {};
+    if (!h || !i) return box.replaceChildren(el("p", { class: "wait" }, "the demo services are not answering right now"));
     const line = (cls, text) => el("span", { class: cls }, text + "\n");
-    pre.append(
-      line("dim", "{"),
-      line("dim", `  "network": "${h.network}",`),
-      line("dim", `  "asset":   "${h.asset}",`),
-      line("dim", `  "amount":  "${h.amount}",`),
-      line("del", `  "payTo":   "${h.payTo}",`),
-      line("add", `  "payTo":   "${i.payTo}",`),
-      line("dim", `  "extra": { "erc8004": {`),
-      line("dim", `    "registry": "${short(e.registry, 22, 6)}",`),
-      line("dim", `    "agentId":  "${e.agentId}" } }`),
-      line("dim", "}"),
-    );
+    const answer = (req, url, label, cls) => {
+      const e = (req.extra && req.extra.erc8004) || {};
+      return el("div", { class: "side402" },
+        el("div", { class: "label402" }, label, " ", el("span", { class: "dim" }, new URL(url).pathname)),
+        el("pre", { class: "diff" },
+          line("dim", "{"),
+          line("dim", `  "network": "${req.network}",`),
+          line("dim", `  "asset":   "${req.asset}",`),
+          line("dim", `  "amount":  "${req.amount}",`),
+          line(cls, `  "payTo":   "${req.payTo}",`),
+          line("dim", `  "extra": { "erc8004": {`),
+          line("dim", `    "registry": "${short(e.registry, 22, 6)}",`),
+          line("dim", `    "agentId":  "${e.agentId}"`),
+          line("dim", "  } }"),
+          line("dim", "}")));
+    };
+    box.replaceChildren(
+      answer(h, demo.honest.url, "Honest seller", "same"),
+      answer(i, demo.impostor.url, "Impostor", "add"));
   }
 
   // ---- 02: cheques with stamps from the live reports ----
@@ -94,11 +96,11 @@
         el("div", {}, el("div", { class: "label" }, "Pay to the order of"), el("div", { class: "line payee" }, id.ens || "no ENS name")),
         el("div", { class: "amount" }, amountOf(kase.requirement, usdc))),
       el("div", { class: "two" },
-        el("div", {}, el("div", { class: "label" }, "payTo from the 402"), el("div", { class: "line acct" }, `${r.payTo} · ${r.network}`)),
+        el("div", {}, el("div", { class: "label" }, `payTo · ${r.network}`), el("div", { class: "line acct" }, r.payTo)),
         el("div", {}, el("div", { class: "label" }, "Identity"),
           el("div", { class: "line" }, id.agentId ? `ERC-8004 #${id.agentId}` : "none", id.agentWallet ? ` · wallet ${short(id.agentWallet)}` : ""))),
       el("div", { class: "micr" }, micr),
-      el("div", { class: "caption" }, link(kase.url, kase.url)));
+      el("div", { class: "caption src" }, link(kase.url, new URL(kase.url).pathname)));
   }
   function renderCheques(state) {
     const box = $("cheques");
