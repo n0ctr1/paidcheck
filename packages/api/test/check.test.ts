@@ -72,7 +72,8 @@ const body = {
   },
 };
 const post = (b: unknown) => ({ method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) });
-const flush = () => new Promise((r) => setTimeout(r, 50));
+/** Revenue is booked after the answer is sent; waits for it instead of a fixed delay (slow CI runners). */
+const flush = (written?: { t: string }[]) => vi.waitFor(() => { if (written && !written.some((m) => m.t === "revenue")) throw new Error("no revenue line yet"); }, { timeout: 3000 });
 
 describe("/check", () => {
   it("asks for $0.005 in USDC to the operator before any work", async () => {
@@ -93,7 +94,7 @@ describe("/check", () => {
     const out = (await res.json()) as { reports: { tier: string; outcomes: { erc8478: string }; hcsRef: string }[] };
     expect(out.reports).toHaveLength(1);
     expect(out.reports[0]).toMatchObject({ tier: "not-read", outcomes: { erc8478: "not-read" }, hcsRef: "0.0.2/1" });
-    await flush();
+    await flush(t.written);
     expect(t.written.map((m) => m.t)).toEqual(["check", "revenue"]);
     expect(t.calls).toEqual({ verify: 1, settle: 1 });
     expect(await readdir(t.checksDir)).toHaveLength(1);
@@ -103,7 +104,7 @@ describe("/check", () => {
     const t = await setup("0.0.0");
     const res = await t.pay("http://localhost/check", post(body));
     expect(res.status).toBe(200);
-    await flush();
+    await flush(t.written);
     const rev = t.written.find((m) => m.t === "revenue")!;
     expect(rev).toMatchObject({ unit: "HBAR" });
     expect(Number(rev.usd)).toBeGreaterThan(0);
