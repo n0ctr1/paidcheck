@@ -109,7 +109,8 @@ export function mountPublic(app: Hono, ctx: MinterContext, opts: {
     return jobs
       .map((j) => ({
         watch: watched.get(j.id) ? {
-          state: watched.get(j.id)!.state, last: watched.get(j.id)!.last ?? null, history: watched.get(j.id)!.history.slice(-5),
+          state: watched.get(j.id)!.state, status: watched.get(j.id)!.status ?? "active", badSince: watched.get(j.id)!.badSince ?? null,
+          last: watched.get(j.id)!.last ?? null, history: watched.get(j.id)!.history.slice(-5),
         } : null,
         name: j.name, agentId: j.agentId!, seller: j.input.seller.accountId, endpoint: j.input.endpoint,
         verdict: j.verdict ? `${j.verdict.topicId}/${j.verdict.sequence}` : null,

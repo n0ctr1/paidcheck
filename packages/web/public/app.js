@@ -124,6 +124,7 @@
     const change = w.history && w.history.length ? w.history[w.history.length - 1] : null;
     return [
       el("span", { class: `tag ${w.state === "bound" ? "real" : "fixture"}` }, w.state),
+      w.status === "retired" ? [" ", el("span", { class: "tag fixture" }, "retired")] : "",
       " ", el("span", { class: "dim" }, seen),
       change ? [" ", topicRef(change.verdict.replace("@", "/"))] : "",
     ];
