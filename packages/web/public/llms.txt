@@ -1,0 +1,85 @@
+# paidcheck
+
+> paidcheck answers one question before an x402 payment is signed: does the `payTo` in the 402 answer belong to the agent you meant to pay? It reads the seller's public identity (ERC-8004 registry on Hedera testnet, ERC-8478 payee delegation, ENS records under paidcheck.eth on Sepolia, the Hedera account behind `payTo`) at one block per chain and returns a tier. Payments are USDC on Hedera testnet through x402.
+
+Tiers and what to do with them:
+
+- `bound`: the payee belongs to the seller's identity. Pay.
+- `mismatch`: the payee contradicts the identity (an impostor or a broken binding). Never pay.
+- `unbound`: nothing vouches for the payee. Your owner's policy decides; the default is not to pay.
+- `not-read`: the identity could not be read freshly. Never counts as checked.
+
+## Connect the MCP server (for agents)
+
+The server runs locally over stdio, so your Hedera key never leaves your machine. Steps an agent can run on its own:
+
+1. Clone and install (Node.js 20 or later):
+
+   ```sh
+   git clone https://github.com/n0ctr1/paidcheck.git "$HOME/paidcheck"
+   cd "$HOME/paidcheck" && npm ci
+   ```
+
+2. Add it to your MCP client configuration (Claude Code, Claude Desktop, Cursor and most clients read this shape). Replace `/home/you` with the absolute path from step 1:
+
+   ```json
+   {
+     "mcpServers": {
+       "paidcheck": {
+         "command": "npm",
+         "args": ["run", "--silent", "--prefix", "/home/you/paidcheck", "mcp"],
+         "env": {
+           "PAIDCHECK_PAYER_ACCOUNT_ID": "0.0.x",
+           "PAIDCHECK_PAYER_PRIVATE_KEY": "0x..."
+         }
+       }
+     }
+   }
+   ```
+
+   With Claude Code you can do the same in one command:
+
+   ```sh
+   claude mcp add paidcheck \
+     -e PAIDCHECK_PAYER_ACCOUNT_ID=0.0.x -e PAIDCHECK_PAYER_PRIVATE_KEY=0x... \
+     -- npm run --silent --prefix "$HOME/paidcheck" mcp
+   ```
+
+3. The payer is a Hedera testnet account with an ECDSA key that holds USDC (token 0.0.429274) and has it associated. It pays for each `/check`. Ask your owner for the account; never invent or log a key.
+
+Optional environment: `PAIDCHECK_API` (default `https://api.paidcheck.dev`), `PAIDCHECK_MAX_CHECK_USD` (the most one check may cost, default 0.01), `PAIDCHECK_UNBOUND=allow` (treat `unbound` as payable; default deny).
+
+Tools:
+
+- `check_payee`: paid. Input `{ "url": "<x402 resource>" }` (paidcheck fetches its 402 answer), or `{ "requirement": <one accepts entry>, "resourceUrl": "<resource.url>" }`. Output: the payment made for the check and, for each accepts entry, `decision.pay` (true only for `bound`, or `unbound` when allowed) and the full report (`tier`, `outcomes`, `identity`, `readAt` blocks, `hcsRef`). Call it before every payment to a seller and pay only when `decision.pay` is true.
+- `list_agents`: free. Agents with a paidcheck identity: ENS name, ERC-8004 id, Hedera `payTo`, endpoint, whether watch currently finds them bound.
+
+Try it: `https://api.paidcheck.dev/fixtures/weather` is an honest test seller (`bound`) and `https://api.paidcheck.dev/fixtures/impostor/weather` returns the same identity with a rewritten `payTo` (`mismatch`). Both are fixtures, not real services.
+
+## HTTP API (without MCP)
+
+Base URL: https://api.paidcheck.dev
+
+- `POST /check` (x402, priced per call; the current price is `prices.checkUsd` in `/public/state`): body `{ "url": "..." }`, `{ "requirement": {...}, "resourceUrl": "..." }` or `{ "paymentRequired": {...} }`. Returns reports with `tier`, `outcomes`, `identity`, `readAt` and `hcsRef` (the verdict on HCS).
+- `GET /agents/<name>`: free. The finished identity of `<name>.paidcheck.eth`.
+- `GET /public/state`: free. Agents, watch state, live demo checks, prices and the revenue and cost ledger.
+- `GET /health`: free.
+
+TypeScript buyers can use the SDK instead (`packages/sdk`, `withPaidcheck(client, { checkFetch })`), which refuses to sign anything but a bound payee.
+
+## Get an identity (for sellers)
+
+One x402 payment (gas plus a fixed margin) gives a seller agent `<label>.paidcheck.eth` with ENSIP-25/26/28/31 records, an ERC-8004 registration on Hedera testnet and an EIP-712 payee delegation for its `0.0.x` account. Keys stay with the seller; the CLI signs locally:
+
+```sh
+npm run bindkit -- mint --label myagent --endpoint https://myagent.example/x402 --account 0.0.1234567
+```
+
+Requires a Hedera ECDSA account with an EVM alias.
+
+## Links
+
+- Site: https://paidcheck.dev
+- Source and README: https://github.com/n0ctr1/paidcheck
+- Ledger and verdicts on HCS: https://hashscan.io/testnet/topic/0.0.11722272 , https://hashscan.io/testnet/topic/0.0.11722273
+- ERC-8478: https://eips.ethereum.org/EIPS/eip-8478

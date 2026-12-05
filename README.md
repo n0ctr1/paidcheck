@@ -177,6 +177,7 @@ await pay("https://seller.example/x402"); // mismatch, not-read: never signed
 
 **MCP** (`packages/mcp`): tools `check_payee` (paid `/check` from your account; returns the
 reports and whether to pay) and `list_agents` (free).
+Agents can set it up on their own from https://paidcheck.dev/llms.txt.
 
 ```json
 {
