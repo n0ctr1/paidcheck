@@ -47,3 +47,6 @@ for (const job of await ctx.store.list()) {
   await writeLines(ctx, job, [gasLine(job, "sepolia.handover", await currentPrices(ctx))]);
   console.log(`  sent ${record.hash}`);
 }
+
+// The Hedera client keeps the event loop alive.
+process.exit(0);
