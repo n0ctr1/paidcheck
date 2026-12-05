@@ -33,7 +33,12 @@ own test traffic, tagged `fixture` on the ledger and never counted as revenue.
 4. **Revoke.** The seller moves `payTo` to another account without a new delegation. Watch
    re-reads the live 402 answer, writes an `unbound` verdict to HCS and clears
    `paidcheck:bound` in ENS (27 s in the recorded run). When the payee is bound again, the
-   mark returns, pointing at a new verdict.
+   mark returns, pointing at a new verdict. paidcheck does this with the one record it may
+   still write after the handover.
+5. **Prune the fleet.** A name whose payee stays unbound, or whose endpoint stays unreadable,
+   for `RETIRE_AFTER_HOURS` (6 h) is retired: a `retired` verdict on HCS and
+   `paidcheck:status = retired`. The first bound read makes it `active` again. The seller's
+   name and records are untouched; the status is paidcheck's public statement about the fleet.
 
 Run 2 and 3 yourself with any funded Hedera testnet account: `npx tsx scripts/demo-buyer.ts`
 (see [Buyers](#buyers)).
@@ -56,18 +61,28 @@ watch (every 20 s) ──▶ seller's live 402 ──▶ bound? ──no──�
 | Where | What | Standard |
 | --- | --- | --- |
 | Sepolia, ENSv2 | `<label>.paidcheck.eth`, owned by the seller, with its own resolver | ENSv2 |
+| ENS text | `description`, `url`, `avatar` | ENSIP-5 |
+| ENS address | coin type `0x80000128` (Hedera testnet EVM, chain 296) = the seller's account, so the name resolves to who gets paid | ENSIP-9, ENSIP-11 |
 | ENS text | `agent-context`, `agent-endpoint[web]` (the x402 endpoint) | ENSIP-26 |
 | ENS text | `agent-registration[<ERC-7930 registry>][<agentId>]` = `1` | ENSIP-25 |
 | ENS data | `accounts[296]` = the seller's EVM address, plus its signed consent | ENSIP-28 |
 | ENS data | `payment-preference` = USDC (`0.0.429274`) on chain 296 | ENSIP-31 |
 | ENS text | `paidcheck:bound` = `<verdict topic>@<sequence>`, the HCS verdict behind the mark | paidcheck |
+| ENS text | `paidcheck:status` = `active` or `retired` (see watch) | paidcheck |
 | Hedera testnet | ERC-8004 agent owned by the seller, agent wallet set by the seller, registration file with `web`, `x402` (with `payees`) and `ENS` services | ERC-8004, ERC-8478 §6 |
 | seller's 402 | `extra.erc8004 = { registry, agentId, delegation }`, the delegation signed by the agent wallet | ERC-8478 §1, §3 |
 
 Keys stay with the seller: bindkit signs the ENSIP-28 consent, `setAgentWallet` and the
 payee delegation locally. paidcheck pays the gas and writes the records, then transfers the
-agent to the seller. The seller can edit its own `agent-context` and `agent-endpoint[web]`;
-paidcheck keeps only the right to write `paidcheck:bound`.
+agent to the seller.
+
+**Handover (ENSv2 Enhanced Access Control).** The last step of a mint hands the name's
+resolver to the seller in one multicall: paidcheck grants itself the setter roles of exactly
+two records (`paidcheck:bound`, `paidcheck:status`), grants the seller every resolver role and
+its admin, and revokes its own root roles. After that the seller owns every record of its
+name and paidcheck can write only those two keys; anyone can confirm it with
+`hasRootRoles(roles, paidcheck)` on the resolver. Names minted before this were migrated by
+`scripts/handover.ts` (transactions on the ledger as `sepolia.handover`).
 
 ### Checks
 
