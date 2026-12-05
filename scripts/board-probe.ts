@@ -41,6 +41,8 @@ const client = x402Client.fromConfig({
   schemes: [{ network: "hedera:testnet", client: new ExactHederaScheme(createClientHederaSigner(
     ctx.operatorAccountId, PrivateKey.fromStringECDSA(parseEcdsaKey(process.env.HEDERA_PRIVATE_KEY!).slice(2)), { network: "hedera:testnet" },
   )) }],
+  // Limits are applied above, per asset (BOARD_PROBE_MAX_*); the default controls refuse HBAR.
+  spendControls: false,
 });
 const show = (r: PaymentRequirement) => r.asset === HBAR ? `${formatUnits(BigInt(r.amount ?? 0), 8)} HBAR` : `${formatUnits(BigInt(r.amount ?? 0), 6)} USDC`;
 

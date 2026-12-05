@@ -43,6 +43,8 @@ export const PROBE_NETWORK = "hedera:testnet";
 export const PROBE_MAX_ATOMIC = BigInt(Math.round(Number(process.env.PROBE_MAX_USD ?? "0.10") * 1e6));
 export const PROBE_TIMEOUT_MS = Number(process.env.PROBE_TIMEOUT_SECONDS ?? 30) * 1000;
 
+export const PROBE_RETRY_DELAY_MS = 5_000;
+
 export const probePrice = (amountAtomic: bigint) => (amountAtomic * 5n + 1n) / 2n + CHECK_PRICE_ATOMIC;
 
 export type ProbeChecks = { P1: ProbeResult; P2: ProbeResult; P3: ProbeResult; P4: ProbeResult };
@@ -200,11 +202,22 @@ export async function runProbe(ctx: MinterContext, cctx: CheckContext, client: x
     r.purchase.error = errorMessage(e).slice(0, 300);
     r.purchase.ms = Date.now() - t0;
   }
+  // paidcheck could not even sign a payment (its own client refused): nothing was tested, and
+  // nothing may be said about the seller.
+  if (!r.purchase.tx && signed === 0) {
+    r.checks = { P1: "not-run", P2: "not-run", P3: "not-run", P4: "not-run" };
+    r.notes = [...(r.notes ?? []), "paidcheck could not pay (client side); the seller was not tested"];
+    await store.save(r);
+    return;
+  }
   await store.save(r);
 
   // P3: the retry a client makes after a lost response. Same request, same key; a new 402 is
   // paid, so a seller that charges twice shows a second debit on the mirror node.
   if (r.purchase.tx) {
+    // A client retries a lost response after a moment, not in the same instant (and sellers
+    // rate-limit back-to-back calls).
+    await sleep(PROBE_RETRY_DELAY_MS);
     const before = signed;
     try {
       const again = await pay(r.url ?? r.resourceUrl, requestInit(r, idemKey));
@@ -229,10 +242,15 @@ export async function runProbe(ctx: MinterContext, cctx: CheckContext, client: x
     since = await mirrorSince(mirror, ctx.operatorAccountId, fromSec);
     if (purchase || !r.purchase.tx) break;
   }
-  r.checks = {
-    P2,
-    ...evaluatePayment({ operator: ctx.operatorAccountId, payTo: req.payTo, token: req.asset, amount: BigInt(req.amount ?? 0), purchase, since }),
-  };
+  const paid = evaluatePayment({ operator: ctx.operatorAccountId, payTo: req.payTo, token: req.asset, amount: BigInt(req.amount ?? 0), purchase, since });
+  // P3 needs a retry that got an answer (the first one replayed, or a 2xx). A refused retry
+  // (429, 5xx, timeout) says nothing about double charging unless money moved twice.
+  const retried = r.purchase.retryReplayed || (r.purchase.retryStatus !== undefined && r.purchase.retryStatus < 300);
+  if (paid.P3 === "pass" && !retried) {
+    paid.P3 = "not-read";
+    r.notes = [...(r.notes ?? []), `retry not answered (${r.purchase.retryStatus ?? "no response"}): P3 not read`];
+  }
+  r.checks = { P2, ...paid };
   // A retry that was charged is a second purchase: keep its transaction for the ledger.
   if (since && r.purchase.tx) {
     const first = mirrorTxId(r.purchase.tx);
