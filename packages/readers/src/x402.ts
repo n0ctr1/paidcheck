@@ -16,7 +16,10 @@ export class X402ParseError extends Error {}
 export function parsePaymentRequired(body: unknown, requestedUrl?: string): PaymentRequired {
   const b = body as { x402Version?: unknown; resource?: { url?: unknown }; accepts?: unknown } | null;
   if (!b || typeof b !== "object") throw new X402ParseError("402 answer must be a JSON object");
-  if (b.x402Version !== 2) throw new X402ParseError("only x402Version 2 is supported");
+  // A 402 that is not x402 at all (a hosting provider's billing page, a paywall) says nothing
+  // about the seller's payee: name it as such instead of as an unsupported version.
+  if (b.x402Version === undefined && !Array.isArray(b.accepts)) throw new X402ParseError("answered 402, but not with an x402 payment request (the service may be down)");
+  if (b.x402Version !== 2) throw new X402ParseError(`x402Version ${String(b.x402Version)} is not supported (only 2)`);
   const resourceUrl = typeof b.resource?.url === "string" ? b.resource.url : requestedUrl;
   if (!resourceUrl) throw new X402ParseError("402 answer has no resource.url and no requested URL was given");
   if (!Array.isArray(b.accepts) || b.accepts.length === 0) throw new X402ParseError("402 answer has no accepts");

@@ -2,6 +2,11 @@ import { describe, expect, it } from "vitest";
 import { claimedEnsName, fetchRegistrationFile, parsePaymentRequired, X402ParseError } from "../src/index.js";
 
 describe("x402 answer parsing", () => {
+  it("a 402 that is not x402 (a host's billing page) is named as such, not as a version", () => {
+    expect(() => parsePaymentRequired({ error: "billing_blocked", status: 402 }, "https://x.example")).toThrow(/not with an x402 payment request/);
+    expect(() => parsePaymentRequired({ x402Version: 1, accepts: [{}] }, "https://x.example")).toThrow(/x402Version 1 is not supported/);
+  });
+
   const answer = {
     x402Version: 2,
     resource: { url: "https://seller.example/api" },
