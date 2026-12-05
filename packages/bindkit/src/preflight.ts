@@ -22,3 +22,21 @@ export async function assertEcdsaSeller(mirrorUrl: string, accountId: string, ke
   }
   return acct;
 }
+
+/** Testnet USDC that pays for the mint (Circle's token on Hedera testnet). */
+export const MINT_USDC = "0.0.429274";
+
+/**
+ * Refuses, before signing a payment, an account that cannot pay the quote: not associated with
+ * USDC, or holding less than the quote. (The facilitator would answer only
+ * "invalid_exact_hedera_payload_preflight_failed".)
+ */
+export async function assertCanPay(mirrorUrl: string, accountId: string, usd: string): Promise<void> {
+  const res = await fetch(`${mirrorUrl.replace(/\/$/, "")}/api/v1/accounts/${accountId}/tokens?token.id=${MINT_USDC}`);
+  if (!res.ok) return; // the facilitator still checks; do not block on a mirror hiccup
+  const t = ((await res.json()) as { tokens?: { balance: number }[] }).tokens?.[0];
+  const faucet = "testnet USDC: https://faucet.circle.com (Hedera testnet)";
+  if (!t) throw new Error(`account ${accountId} is not associated with USDC ${MINT_USDC}; associate it and get ${faucet}. Nothing was paid.`);
+  const have = t.balance / 1e6;
+  if (have < Number(usd)) throw new Error(`account ${accountId} holds ${have} USDC, the mint costs ${usd}; get more ${faucet}. Nothing was paid.`);
+}

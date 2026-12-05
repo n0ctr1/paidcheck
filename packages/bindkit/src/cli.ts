@@ -68,6 +68,9 @@ if (!key) {
 const sellerKey = (key.startsWith("0x") ? key : `0x${key}`) as Hex;
 const mirrorUrl = process.env.HEDERA_MIRROR_URL ?? "https://testnet.mirrornode.hedera.com";
 const hederaRpc = process.env.HEDERA_RPC_URL ?? "https://testnet.hashio.io/api";
+// A refusal is an answer for the seller, not a crash: print the reason, not a stack.
+process.on("uncaughtException", (e) => { console.error(`bindkit: ${e instanceof Error ? e.message : String(e)}`); process.exit(1); });
+process.on("unhandledRejection", (e) => { console.error(`bindkit: ${e instanceof Error ? e.message : String(e)}`); process.exit(1); });
 if (cmd === "delegate") {
   await delegate({
     api: values.api!.replace(/\/$/, ""), name: `${values.label}.${values.parent}`, sellerKey, sellerAccountId: values.account!,

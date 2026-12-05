@@ -9,7 +9,7 @@ import { createClientHederaSigner } from "@x402/hedera";
 import { ExactHederaScheme } from "@x402/hedera/exact/client";
 import { ERC8004_TESTNET, identityRegistryAbi, type Eip712Domain } from "@paidcheck/erc8004";
 import { hederaPublicClient, hederaWallet } from "@paidcheck/hedera";
-import { assertEcdsaSeller } from "./preflight.js";
+import { assertCanPay, assertEcdsaSeller } from "./preflight.js";
 import { signOwnedAccountConsent } from "./consent.js";
 import { agentWalletDeadline, signAgentWallet } from "./agentWallet.js";
 import { delegate } from "./delegate.js";
@@ -115,6 +115,7 @@ export async function mint(o: MintOptions) {
   if (job.status === "quoted") {
     log(`3. job ${id} for ${name}: quote $${job.quote.usd} (valid until ${job.quote.expiresAt})`);
     if (Number(job.quote.usd) > Number(o.maxUsd)) throw new Error(`quote $${job.quote.usd} exceeds --max-usd ${o.maxUsd}; nothing paid`);
+    await assertCanPay(o.mirrorUrl, o.sellerAccountId, job.quote.usd);
     const client = x402Client.fromConfig({
       schemes: [{
         network: "hedera:testnet",
