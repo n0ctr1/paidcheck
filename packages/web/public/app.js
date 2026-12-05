@@ -235,7 +235,7 @@
     fill("parent", state.parent);
     if (state.prices) {
       fill("margin", usd(state.prices.mintMarginUsd));
-      fill("check", `${usd(state.prices.checkUsd)} in USDC per call`);
+      fill("check", `${usd(state.prices.checkUsd)} in USDC or HBAR per call`);
     }
     const last = Array.isArray(state.agents) && state.agents.find((x) => x.paidUsd);
     if (last) fill("lastmint", ` (the last mint was ${usd(last.paidUsd)})`);
