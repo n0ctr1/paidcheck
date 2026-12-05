@@ -1,5 +1,8 @@
 # paidcheck
 
+[![ci](https://github.com/n0ctr1/paidcheck/actions/workflows/ci.yml/badge.svg)](https://github.com/n0ctr1/paidcheck/actions/workflows/ci.yml)
+[![live](https://github.com/n0ctr1/paidcheck/actions/workflows/live.yml/badge.svg)](https://github.com/n0ctr1/paidcheck/actions/workflows/live.yml)
+
 Payee identity for x402 agents on Hedera.
 
 An x402 buyer takes `payTo` from the same 402 response that anyone in the middle can rewrite.
@@ -455,6 +458,18 @@ npx tsx scripts/check-payee.ts https://api.paidcheck.dev/fixtures/impostor/weath
 
 Deployment: one API instance per operator key (it is the only writer of its Sepolia and
 Hedera transactions), behind Caddy for TLS; the public page is the static `packages/web/public`.
+
+CI/CD (GitHub Actions):
+
+- `ci`: on every push and pull request, `npm ci`, typecheck and the unit tests. The
+  integration tests are not run there: they spend testnet gas with the operator key.
+- `live`: after every push to main, every 6 hours and on demand, read-only checks of the
+  deployed service with no keys and no payments: `/health`, `/check` answers 402 with a Hedera
+  testnet requirement and the payment-identifier extension, the page loads, and the book has
+  real revenue lines.
+- Deploy is manual on purpose: the operator key and the deploy key stay on the host, never in
+  CI secrets. On the host: `git pull`, `npm ci` with the API stopped if dependencies changed,
+  then `systemctl restart paidcheck-api`.
 
 ## License
 

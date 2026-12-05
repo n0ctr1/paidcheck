@@ -1,0 +1,32 @@
+name: live
+
+# Read-only checks of the deployed service: no keys, no payments. Deployment itself stays
+# manual (one API instance per operator key, see README "Development").
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: API health
+        run: curl -fsS https://api.paidcheck.dev/health
+      - name: /check answers 402 with x402 v2 requirements
+        run: |
+          h=$(curl -sS -o /dev/null -D - -X POST https://api.paidcheck.dev/check \
+            -H 'content-type: application/json' -d '{"url":"https://api.paidcheck.dev/fixtures/weather"}')
+          echo "$h" | head -1 | grep -q ' 402'
+          echo "$h" | grep -i '^payment-required:' | cut -d' ' -f2 | tr -d '\r' | base64 -d > pr.json
+          jq -e '.accepts | map(.network) | index("hedera:testnet")' pr.json
+          jq -e '.extensions["payment-identifier"].info.required == false' pr.json
+      - name: Public page and book
+        run: |
+          curl -fsS https://paidcheck.dev/ | grep -q '<title>'
+          curl -fsS https://api.paidcheck.dev/public/state | jq -e '.book.usd.netReal and (.book.realLines | length > 0)'
