@@ -8,7 +8,7 @@
  *    - ENSIP-5 description, url, avatar; ENSIP-9/11 address on Hedera testnet EVM = operator
  *    - ENSIP-25 agent-registration[<registry>][<agentId>] = "1"
  *    - ENSIP-28 accounts[296] = operator EVM alias, with the operator's signed consent
- *    - ENSIP-31 payment-preference = USDC on Hedera testnet
+ *    - ENSIP-31 payment-preference = USDC and HBAR (native) on Hedera testnet
  * 3. Read everything back, both ways.
  *   npx tsx scripts/self-identity.ts
  * Idempotent: each write is skipped when the chain already holds the value. The agent id is
@@ -72,6 +72,8 @@ const input: MintInput = {
   agentContext: CONTEXT,
   endpoint: API,
   mcp: `${API}/mcp`,
+  // /check and /probe take both (their 402 lists USDC, then HBAR).
+  assets: [usdc, "0.0.0"],
   consent: { expiresAt: expiresAt.toString(), signature: await signOwnedAccountConsent(hed.operator.account, name, expiresAt, sep.publicClient.chain.id) },
 };
 
