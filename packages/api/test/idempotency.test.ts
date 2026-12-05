@@ -43,15 +43,20 @@ describe("Idempotency-Key on paid routes", () => {
 
   it("a retry carrying the same payment-identifier id is not charged again", async () => {
     const s = seller();
-    const signed = (id: string) => encodePaymentSignatureHeader({
+    const signed = (id: string, amount = "5000") => encodePaymentSignatureHeader({
       x402Version: 2, payload: {}, extensions: { "payment-identifier": { info: { required: false, id } } },
-      accepted: { scheme: "exact", network: "hedera:testnet", amount: "5000", asset: "0.0.429274", payTo: "0.0.1", maxTimeoutSeconds: 60, extra: {} },
+      accepted: { scheme: "exact", network: "hedera:testnet", amount, asset: "0.0.429274", payTo: "0.0.1", maxTimeoutSeconds: 60, extra: {} },
     } as never);
     const first = await post(s.app, { a: 1 }, { "payment-signature": signed("pay_0123456789abcdef") });
     const retry = await post(s.app, { a: 1 }, { "payment-signature": signed("pay_0123456789abcdef") });
     expect(retry.headers.get("Idempotent-Replayed")).toBe("true");
     expect(await retry.json()).toEqual(await first.json());
-    expect((await post(s.app, { a: 2 }, { "payment-signature": signed("pay_0123456789abcdef") })).status).toBe(422);
+    expect(retry.headers.get("Repr-Digest")).toMatch(/^sha-256=:.+=:$/);
+    const conflict = await post(s.app, { a: 2 }, { "payment-signature": signed("pay_0123456789abcdef") });
+    expect(conflict.status).toBe(422);
+    expect(await conflict.json()).toMatchObject({ differs: ["body"], original: { transaction: "0.0.1@1.0" } });
+    const other = await post(s.app, { a: 1 }, { "payment-signature": signed("pay_0123456789abcdef", "6000") });
+    expect(await other.json()).toMatchObject({ differs: ["payment (network, asset, amount)"] });
     expect((await post(s.app, { a: 1 }, { "payment-signature": signed("pay_fedcba9876543210") })).status).toBe(200);
     expect(s.charges()).toBe(2);
   });
