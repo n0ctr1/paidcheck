@@ -105,6 +105,7 @@ th:last-child, td:last-child { padding-right: 0; }
 td.r, th.r { text-align: right; }
 td.nw { white-space: nowrap; }
 .more { font: 13px var(--mono); margin-top: 12px; }
+.sub-h { font-size: 15px; margin: 24px 0 8px; font-weight: 600; }
 .tag { font-size: 11px; padding: 1px 6px; border: 1px solid currentColor; letter-spacing: .06em; }
 .tag.fixture { color: var(--grey); }
 .tag.real { color: var(--sig); }

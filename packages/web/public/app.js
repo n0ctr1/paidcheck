@@ -226,7 +226,20 @@
       + `paidcheck's own identity and fixture accounts ${usd(by.setup)}, `
       + `mints of paidcheck's own fixtures and tests ${usd(by.demo)}. `,
       el("b", {}, `Paid calls minus the cost of serving them: ${usd(b.perSale)}.`)) : el("span");
-    $("book-table").replaceChildren(split, el("table", {},
+    const real = b.realLines || [];
+    const sales = real.length ? [el("h3", { class: "sub-h" }, `Latest payments from others (${b.counts["revenue:real"] || real.length} in all)`),
+      el("table", {},
+        el("tr", {}, el("th", {}, "#"), el("th", {}, "When"), el("th", {}, "Item"), el("th", {}, "From"), el("th", { class: "r" }, "Amount"), el("th", { class: "r" }, "USD"), el("th", {}, "Tx")),
+        real.slice(0, 8).map((l) => el("tr", {},
+          el("td", {}, link(`${HASHSCAN}/topic/${b.topic}`, l.seq)),
+          el("td", { class: "nw" }, new Date(l.at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })),
+          el("td", {}, l.item),
+          el("td", { class: "nw" }, l.from ? link(`${HASHSCAN}/account/${l.from}`, l.from) : ""),
+          el("td", { class: "r nw" }, `${trim(l.amt)} ${l.unit}`),
+          el("td", { class: "r" }, usd(l.usd)),
+          el("td", { class: "nw" }, txLink(l.ref))))),
+      el("h3", { class: "sub-h" }, "All ledger lines")] : [];
+    $("book-table").replaceChildren(split, ...sales, el("table", {},
       el("tr", {}, el("th", {}, "#"), el("th", {}, "When"), el("th", {}, "Type"), el("th", {}, "Item"), el("th", { class: "r" }, "Amount"), el("th", { class: "r" }, "USD"), el("th", {}, "Tx")),
       b.lines.slice(0, 12).map((l) => el("tr", {},
         el("td", {}, link(`${HASHSCAN}/topic/${b.topic}`, l.seq)),

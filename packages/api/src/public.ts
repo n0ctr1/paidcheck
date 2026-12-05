@@ -47,6 +47,8 @@ export interface Book {
   perSale: string;
   counts: Record<string, number>;
   lines: BookLine[];
+  /** The latest revenue lines tagged real (newest first), so cost lines never push them off the page. */
+  realLines: BookLine[];
 }
 
 export type CostGroup = "serving" | "inputs" | "setup" | "demo";
@@ -119,6 +121,7 @@ export async function readBook(mirrorUrl: string, topic: string, keep = 40): Pro
     },
     counts,
     lines: lines.slice(-keep).reverse(),
+    realLines: lines.filter((l) => l.t === "revenue" && l.tag === "real").slice(-keep).reverse(),
   };
 }
 
