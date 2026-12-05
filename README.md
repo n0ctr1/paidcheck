@@ -89,6 +89,82 @@ fact the check needs:
 | Hedera: ledger of revenue and costs, on HashScan | HCS topic [0.0.11722272](https://hashscan.io/testnet/topic/0.0.11722272), section 05 of the page |
 | Hedera: on-chain identity | ERC-8004 agent 232 on Hedera testnet, named `paidcheck.eth` |
 | Hedera: discoverable by other agents through a directory | `/check` and `/probe` are listed in the x402 Bazaar of the Blocky402 facilitator (`GET https://api.testnet.blocky402.com/discovery/resources`); hosted MCP server; `paidcheck.eth` records |
+| Tachi: contract on Bitcoin signet, working end-to-end flow | `PayeeGuard` and a test ERC-20 on Tachi signet; allowed and rejected payments on signet.tachibtcscan.com ([Tachi: PayeeGuard on Bitcoin](#tachi-payeeguard-on-bitcoin)) |
+
+## Tachi: PayeeGuard on Bitcoin
+
+A buyer agent on Bitcoin (Tachi's EVM on Bitcoin signet) keeps its money in a contract that
+pays only payees paidcheck has bound. The 402 response can lie about `payTo`; the contract
+does not take its word.
+
+**How it works.** When `/check` reads `bound`, every report also carries a `PayeeAttestation`:
+an EIP-712 signature by paidcheck's agent wallet (ERC-8004 agent 232,
+`0xb4a546FB252a9D0f69e22Fbf0566320C3217d057`) over the seller's agent wallet, the resource,
+a keccak256 of the evidence (outcomes and the blocks read on each chain, given in full as
+`evidenceJson`) and a 10-minute expiry, on Tachi's chain id 1413695561. The seller's agent
+wallet is the same address on every EVM chain, so the binding read on Hedera and ENS carries
+over to Bitcoin. `PayeeGuard.pay` recovers the signer with `ecrecover` and pays only when:
+
+- the attestation is from paidcheck's agent wallet for exactly this payee and resource
+  (otherwise `UnboundPayee`),
+- it has not expired (`Expired`) and was not used before (`AlreadyUsed`),
+- the agent stays under its daily limit (`OverDailyLimit`), set by the owner.
+
+Every payment emits `Paid(payee, amount, resource, evidence)`, so the chain keeps what the
+agent relied on.
+
+**Live on Tachi signet** (`deployments/tachi-signet.json`):
+
+| | |
+| --- | --- |
+| PayeeGuard | [0x3a1a42a2892ade39140cdb6daffd0efe287542fc](https://signet.tachibtcscan.com/address/0x3a1a42a2892ade39140cdb6daffd0efe287542fc) |
+| TestUSD (tUSD, test ERC-20) | [0x0baf157dd784ad528081016608ae089d69bbcd70](https://signet.tachibtcscan.com/address/0x0baf157dd784ad528081016608ae089d69bbcd70) |
+| buyer agent (owner) | `0x0f055f4e00A5610696ac2dc3e7e06C4584840c35` |
+| allowed: 1 tUSD to the bound seller | [5ec15b93...](https://signet.tachibtcscan.com/tx/5ec15b9308636ff0654a46feff5b7ba1cd129a6549c55b39c9b4029af63e7a49) |
+| rejected: 6 tUSD, over the 5 tUSD daily limit | [a0ecabe6...](https://signet.tachibtcscan.com/tx/a0ecabe630ed59ee2de92895e234aad75b26396017f431c132178e206fffdd8f) |
+| rejected: 1 tUSD to the impostor's address | [b9f6ccc7...](https://signet.tachibtcscan.com/tx/b9f6ccc7a31ec4cdd07956cbaaae816348a05a66e49b4ba92fe4560a729d890a) |
+
+**Run it.**
+
+```bash
+# TACHI_MNEMONIC in .env; send faucet sats (https://faucet.tachibtc.com/signet) to the
+# address tachi-fund prints, wait one block, then:
+npx tsx scripts/tachi-fund.ts        # vault deposit on signet + VTXO on the Tachi ledger (gas)
+npx tsx scripts/tachi-deploy.ts      # TestUSD, PayeeGuard, 20 tUSD into the guard
+npx tsx scripts/tachi-demo.ts        # needs FIXTURE_BUYER_* to pay /check on Hedera
+```
+
+**What the agent does on its own, and what is not real.**
+
+- Autonomous: the buyer agent buys `/check` over x402 (on Hedera), reads the tier, and sends
+  the payment through its guard; paidcheck signs the attestation without a human. The guard
+  decides on chain.
+- On Tachi: `PayeeGuard` and `TestUSD` (`packages/tachi/contracts`), every payment attempt,
+  rejected ones included (a reverted Tachi transaction is still committed, with status 0).
+- Off chain: the check itself (reads of ERC-8004 on Hedera, ENS on Sepolia, the mirror node)
+  runs in paidcheck's API; the attestation is how its result reaches Bitcoin.
+- Mocked: the money. tUSD is a test token minted by the buyer agent: Tachi contracts cannot
+  hold native BTC yet. The sellers are paidcheck's own fixtures (honest and impostor), and the
+  `/check` payments for this demo are tagged fixture in the ledger. The "tricked agent" step
+  sends a payment the agent's own check refused, to show the guard catches it on chain.
+
+**Security note.**
+
+- Key custody: the buyer agent's Tachi key (`TACHI_PRIVATE_KEY`, BIP-340 Schnorr signer of its
+  Tachi transactions and owner of the guard) and the funding mnemonic stay in the agent's local
+  `.env`. paidcheck's attester key is its Hedera operator key and lives only on its server; it
+  never touches the guard's funds.
+- Spending controls: only the owner can call `pay` or `withdraw`; a daily limit in token units;
+  each attestation pays once and expires after 10 minutes.
+- Trusted services: the guard trusts paidcheck's attester address, set at deployment. Whoever
+  holds that key can approve any payee, so a buyer that trusts paidcheck for `/check` trusts it
+  here too. The attester is the agent wallet of ERC-8004 agent 232, so it can be checked
+  against the registry. The check also trusts the Hedera mirror node, a Sepolia RPC and the
+  Hedera JSON-RPC relay for its reads.
+- Known limitations: the attester is fixed (no rotation without a new guard); an attestation
+  says the payee was bound when checked, and a payee that breaks its binding within the 10
+  minutes can still be paid once; the daily window is UTC days by block time; one attester,
+  no quorum; signet only, test token only.
 
 ## How it works
 
@@ -348,6 +424,7 @@ TypeScript monorepo, npm workspaces, Hono.
 | `web` | https://paidcheck.dev, static, reads `/public/state` |
 | `ledger`, `economy` | HCS lines written once per key (reconcile before retry, a lock per key across processes), prices, quotes |
 | `ens-v2`, `erc8004`, `hedera` | contracts, record encodings, mirror node helpers |
+| `tachi` | `PayeeGuard` and `TestUSD` contracts, the `PayeeAttestation` that `/check` signs for bound payees, a Schnorr-signing client for Tachi's EVM on Bitcoin signet |
 
 ## Related work
 
