@@ -319,6 +319,9 @@ HBAR/ETH price and its source (Hedera exchange rate, Chainlink ETH/USD on Sepoli
   `/check`, which pays for itself, and watch keep running. Every change of mode is a `note`
   line on the HCS ledger with the balances behind it; the current mode is in
   `GET /public/state` (`economy`) and on the page. Lines: `ECONOMY_*` in `.env.example`.
+  Ledger lines 170 and 171 are a live run of it: the saving line for ETH was raised to 0.06
+  for a minute (paidcheck held 0.0499 ETH), it went to `saving` with a $1.00 margin and back
+  to `normal` when the line was restored.
 - Every line carries an idempotency key `k`, and the ledger counts each key once. An HCS
   message cannot be deleted, so three probe lines that were written twice (sequence numbers
   92/94, 105/107 and 137/139, a script and the API writing the same line seconds apart) stay
