@@ -72,7 +72,7 @@ code { font: .92em var(--mono); }
 .cheque .micr .bad { color: var(--bad); }
 .cheque .src { padding-right: 190px; }
 .cheque.forged .acct { text-decoration: line-through; text-decoration-color: var(--bad); text-decoration-thickness: 2px; }
-.stamp { position: absolute; right: 34px; bottom: 16px; transform: rotate(-8deg); border: 3px solid currentColor; padding: 6px 14px 4px;
+.stamp { position: absolute; right: 40px; bottom: 74px; transform: rotate(-8deg); border: 3px solid currentColor; padding: 6px 14px 4px;
   font: 700 24px/1 var(--mono); letter-spacing: .14em; opacity: .88; text-transform: uppercase; }
 .stamp.bound { color: var(--ok); }
 .stamp.mismatch { color: var(--bad); }
