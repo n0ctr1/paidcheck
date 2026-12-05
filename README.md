@@ -310,6 +310,11 @@ HBAR/ETH price and its source (Hedera exchange rate, Chainlink ETH/USD on Sepoli
   run at a loss; a failed mint is refunded and the refund is on the ledger.
 - HCS fees are read from the mirror node and booked once each by a fee book; no paid record
   queries.
+- Every line carries an idempotency key `k`, and the ledger counts each key once. An HCS
+  message cannot be deleted, so three probe lines that were written twice (sequence numbers
+  92/94, 105/107 and 137/139, a script and the API writing the same line seconds apart) stay
+  in the raw topic; the page and every total count the first copy only. Since then a lock file
+  per key in the shared data directory keeps the API and the scripts to one copy.
 - Payments from paidcheck's own fixture accounts are tagged `fixture`, the starting deposit
   `seed`; neither is revenue. The public page shows revenue from others, costs and net
   without fixtures.
@@ -329,7 +334,7 @@ TypeScript monorepo, npm workspaces, Hono.
 | `mcp` | MCP server: `check_payee`, `list_agents`, `get_agent`; stdio locally, Streamable HTTP at `/mcp` |
 | `fixtures` | the honest and impostor demo services |
 | `web` | https://paidcheck.dev, static, reads `/public/state` |
-| `ledger`, `economy` | HCS lines written once per key (reconcile before retry), prices, quotes |
+| `ledger`, `economy` | HCS lines written once per key (reconcile before retry, a lock per key across processes), prices, quotes |
 | `ens-v2`, `erc8004`, `hedera` | contracts, record encodings, mirror node helpers |
 
 ## Related work

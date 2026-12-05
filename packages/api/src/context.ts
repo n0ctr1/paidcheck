@@ -4,7 +4,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
 import { SEPOLIA_ENS_V2, ethRegistryAbi } from "@paidcheck/ens-v2";
 import { HEDERA_TESTNET_USDC, getMirrorAccount, hederaPublicClient, hederaWallet } from "@paidcheck/hedera";
-import { Hcs } from "@paidcheck/ledger";
+import { Hcs, setHcsLockDir } from "@paidcheck/ledger";
 import { HtsPayout, JobStore, type MinterContext } from "@paidcheck/minter";
 import { readFile } from "node:fs/promises";
 
@@ -27,6 +27,8 @@ export function parseEcdsaKey(raw: string): Hex {
 
 /** Builds the minter context from .env; the children registry and topics are read at startup. */
 export async function loadMinterContext(): Promise<MinterContext> {
+  // The API and the operator's scripts share data/: one HCS line per key across processes.
+  setHcsLockDir(process.env.HCS_LOCK_DIR?.trim() || "data/hcs-locks");
   const sepoliaTransport = http(required("SEPOLIA_RPC_URL"), { retryCount: 5, retryDelay: 500 });
   const sepoliaPc = createPublicClient({ chain: sepolia, transport: sepoliaTransport });
   const sepoliaWallet = createWalletClient({

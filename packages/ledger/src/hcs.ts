@@ -174,7 +174,10 @@ export async function submitOnce(
     await persist(done);
     return done;
   }
-  const p = submitOnceUnguarded(hcs, topicId, m, intent, persist);
+  const p = lockedSubmit(topicId, m, () => submitOnceUnguarded(hcs, topicId, m, intent, persist)).then(async (done) => {
+    await persist(done);
+    return done;
+  });
   inflight.set(key, p);
   try {
     const done = await p;
@@ -183,6 +186,49 @@ export async function submitOnce(
     return done;
   } finally {
     inflight.delete(key);
+  }
+}
+
+/**
+ * Cross-process guard: the API and the operator's scripts share one data directory, and both
+ * may write the same line (a script's purchase, picked up by the API's sweep). Within the
+ * mirror node's lag neither sees the other's message, so the first writer takes a lock file
+ * per key (O_EXCL create) and records the result in it; the other waits and reuses it.
+ * Off unless setHcsLockDir was called (tests run without it).
+ */
+let lockDir: string | undefined;
+export function setHcsLockDir(dir: string | undefined) {
+  lockDir = dir;
+}
+const LOCK_STALE_MS = 120_000;
+
+async function lockedSubmit(topicId: string, m: HcsMessage, run: () => Promise<Done>): Promise<Done> {
+  if (!lockDir) return run();
+  const { mkdir, open, readFile, stat, unlink, writeFile } = await import("node:fs/promises");
+  const { createHash } = await import("node:crypto");
+  await mkdir(lockDir, { recursive: true });
+  const file = `${lockDir}/${createHash("sha256").update(`${topicId}:${m.k}`).digest("hex").slice(0, 32)}.json`;
+  for (;;) {
+    try {
+      const h = await open(file, "wx");
+      await h.close();
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      const held = await readFile(file, "utf8").then((t) => (t ? (JSON.parse(t) as Done) : null)).catch(() => null);
+      if (held?.sequence) return held;
+      const age = await stat(file).then((st) => Date.now() - st.mtimeMs).catch(() => 0);
+      if (age > LOCK_STALE_MS) await unlink(file).catch(() => {});
+      else await new Promise((r) => setTimeout(r, 2_000));
+      continue;
+    }
+    try {
+      const done = await run();
+      await writeFile(file, JSON.stringify(done));
+      return done;
+    } catch (e) {
+      await unlink(file).catch(() => {});
+      throw e;
+    }
   }
 }
 
