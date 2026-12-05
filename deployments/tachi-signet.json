@@ -1,0 +1,13 @@
+{
+  "chainId": "1413695561",
+  "buyerAgent": "0x0f055f4e00A5610696ac2dc3e7e06C4584840c35",
+  "attester": "0xb4a546FB252a9D0f69e22Fbf0566320C3217d057",
+  "dailyLimit": "5000000",
+  "txs": {
+    "deployToken": "2ffcfc59d40fb3a6c038efffea60eb32cff90629b917336cef58b2ec2962becf",
+    "deployGuard": "e6174206e7bbab8b38e80aae49c4a2507c22bef027bd43732669429a4705f84e",
+    "fundGuard": "0879a0ad6adf2cda9f1c55d95557b10ccd5806bf10c2fc5fc8e52a01a297883d"
+  },
+  "token": "0x0baf157dd784ad528081016608ae089d69bbcd70",
+  "guard": "0x3a1a42a2892ade39140cdb6daffd0efe287542fc"
+}
