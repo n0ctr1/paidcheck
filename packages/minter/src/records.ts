@@ -56,6 +56,8 @@ export function expectedRecords(input: MintInput, agentId: bigint, usdcTokenId: 
       avatar: DEFAULT_AVATAR,
       "agent-context": input.agentContext,
       "agent-endpoint[web]": input.endpoint,
+      // ENSIP-26: agent-endpoint[mcp] "MUST be a valid URL".
+      ...(input.mcp ? { "agent-endpoint[mcp]": new URL(input.mcp).href } : {}),
       [ensip25Key(HEDERA_TESTNET_CHAIN_ID, ERC8004_TESTNET.identityRegistry, agentId)]: "1",
     },
     data: {
@@ -121,6 +123,7 @@ export function registrationFile(name: string, input: MintInput, agentId: bigint
       // itself is signed after setAgentWallet and arrives in the 402 answer.
       { name: "x402", endpoint: input.endpoint, payees: [{ network: PAYEE_NETWORK, payTo: input.seller.accountId }] },
       { name: "ENS", endpoint: name },
+      ...(input.mcp ? [{ name: "MCP", endpoint: input.mcp, version: "2025-06-18" }] : []),
     ],
     registrations: [{ agentId: Number(agentId), agentRegistry: agentRegistryId(HEDERA_TESTNET_CHAIN_ID, ERC8004_TESTNET.identityRegistry) }],
   };

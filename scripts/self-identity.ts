@@ -4,7 +4,8 @@
  *    (services[web]) and the ENS name (services[ENS]); agent wallet = the operator, which is
  *    also the payTo (0.0.x) of every paidcheck x402 endpoint.
  * 2. Sepolia, on paidcheck.eth (records written by the name's owner):
- *    - ENSIP-26 agent-context, agent-endpoint[web]
+ *    - ENSIP-26 agent-context, agent-endpoint[web], agent-endpoint[mcp] (the hosted MCP server)
+ *    - ENSIP-5 description, url, avatar; ENSIP-9/11 address on Hedera testnet EVM = operator
  *    - ENSIP-25 agent-registration[<registry>][<agentId>] = "1"
  *    - ENSIP-28 accounts[296] = operator EVM alias, with the operator's signed consent
  *    - ENSIP-31 payment-preference = USDC on Hedera testnet
@@ -20,7 +21,7 @@ import { ERC8004_TESTNET, decodeDataUri, identityRegistryAbi, type Eip712Domain 
 import { HEDERA_TESTNET_CHAIN_ID, HEDERA_TESTNET_USDC, canBeAgentWallet, getMirrorAccount } from "@paidcheck/hedera";
 import { agentWalletDeadline, signAgentWallet, signOwnedAccountConsent } from "@paidcheck/bindkit";
 import { expectedRecords, recordCalls, registrationFile, type ExpectedRecords, type MintInput } from "@paidcheck/minter";
-import { resolveData, resolveText } from "@paidcheck/ens-v2";
+import { resolveAddr, resolveData, resolveText } from "@paidcheck/ens-v2";
 import { loadSepolia, confirm } from "./lib/sepolia.js";
 import { loadHedera, confirmHedera } from "./lib/hedera.js";
 import { findResolver } from "./lib/ens.js";
@@ -70,6 +71,7 @@ const input: MintInput = {
   seller: { accountId: hed.operatorAccountId, evm: operator },
   agentContext: CONTEXT,
   endpoint: API,
+  mcp: `${API}/mcp`,
   consent: { expiresAt: expiresAt.toString(), signature: await signOwnedAccountConsent(hed.operator.account, name, expiresAt, sep.publicClient.chain.id) },
 };
 
@@ -109,6 +111,10 @@ for (const [k, v] of Object.entries(want.data)) {
   if (k === proofKey && have !== "0x" && (await consentStillGood(have))) console.log(`  skip ${k}: valid consent`);
   else if (have === v.toLowerCase()) console.log(`  skip ${k}`);
   else todo.data[k] = v;
+}
+for (const [c, a] of Object.entries(want.addrs)) {
+  if ((await resolveAddr(sep.publicClient, name, BigInt(c))).toLowerCase() === a.toLowerCase()) console.log(`  skip addr ${c}`);
+  else todo.addrs[c] = a;
 }
 const calls = recordCalls(name, todo);
 if (calls.length) {

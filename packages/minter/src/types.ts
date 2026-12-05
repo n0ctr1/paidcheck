@@ -15,6 +15,8 @@ export interface MintInput {
   agentContext: string;
   /** Seller's x402 endpoint: agent-endpoint[web] and services[web] of the registration file. */
   endpoint: string;
+  /** Optional MCP server URL: agent-endpoint[mcp] (ENSIP-26) and services[MCP] of the registration file. */
+  mcp?: string;
   /** ENSIP-28 consent by the seller wallet for accounts[296] on <label>.<parent>. */
   consent: { expiresAt: string; signature: Hex };
 }
