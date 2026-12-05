@@ -11,6 +11,7 @@ import { ExactHederaScheme } from "@x402/hedera/exact/client";
 import { parseEcdsaKey } from "./context.js";
 import { probePolicy } from "./probe.js";
 import { signSelfDelegations } from "./selfDelegation.js";
+import { Economy } from "./economy.js";
 import { privateKeyToAccount } from "viem/accounts";
 import { HBAR_ASSET } from "@paidcheck/minter";
 
@@ -57,7 +58,11 @@ const probeClient = x402Client.fromConfig({
   spendControls: false,
   policies: [probePolicy(ctx.usdcTokenId) as never],
 });
-const { app, sweep, watch } = createApp(ctx, { facilitator, fixtures, publicBaseUrl, self, probeClient, boardScan: process.env.BOARD_SCAN !== "off", quotesPerMinute: Number(process.env.QUOTE_RATE_PER_MIN ?? 10) });
+// Adaptive behaviour from paidcheck's own balances (economy.ts), read every 5 minutes.
+const economy = new Economy(ctx, { file: process.env.ECONOMY_FILE?.trim() || "data/economy.json", baseMarginUsd: ctx.marginUsd });
+await economy.tick().catch((e) => console.error(`economy: ${e instanceof Error ? e.message : String(e)}`));
+setInterval(() => void economy.tick().catch((e) => console.error(`economy: ${e instanceof Error ? e.message : String(e)}`)), 5 * 60_000);
+const { app, sweep, watch } = createApp(ctx, { facilitator, fixtures, publicBaseUrl, self, probeClient, economy, boardScan: process.env.BOARD_SCAN !== "off", quotesPerMinute: Number(process.env.QUOTE_RATE_PER_MIN ?? 10) });
 // Resume unfinished jobs now, then keep checking (waiting jobs need the seller's setAgentWallet).
 await sweep();
 setInterval(() => void sweep().catch((e) => console.error("sweep:", e)), 30_000);

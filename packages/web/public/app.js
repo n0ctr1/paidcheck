@@ -228,7 +228,22 @@
         el("td", { class: "r nw" }, `${trim(l.amt)} ${l.unit}`),
         el("td", { class: "r" }, usd(l.usd)),
         el("td", { class: "nw" }, txLink(l.ref))))),
-      el("p", { class: "more" }, `${b.lines.length > 12 ? "Latest 12 lines. " : ""}The full ledger: `, link(`${HASHSCAN}/topic/${b.topic}`, `HCS topic ${b.topic}`)));
+      el("p", { class: "more" }, `${b.lines.length > 12 ? "Latest 12 lines. " : ""}The full ledger: `, link(`${HASHSCAN}/topic/${b.topic}`, `HCS topic ${b.topic}`)),
+      economyLine(state.economy));
+  }
+
+  // The adaptive mode from paidcheck's own balances (economy.ts on the API).
+  function economyLine(e) {
+    if (!e || !e.balances) return el("span");
+    const what = {
+      normal: "base prices, board read every 30 min",
+      saving: `mint margin doubled to $${e.mintMarginUsd}, board read every 2 h, no board purchases`,
+      closing: "new mints and probes paused; /check and watch keep running",
+    }[e.mode] || "";
+    const b = e.balances, s = e.thresholds.saving, c = e.thresholds.closing;
+    return el("p", { class: "more" },
+      "Economy: ", el("b", {}, e.mode), ` (${what}). Balances HBAR ${trim(String(b.hbar))}, USDC ${trim(String(b.usdc))}, Sepolia ETH ${trim(String(b.eth))}; `
+      + `saving below HBAR ${s.hbar} or ETH ${s.eth}, closing below HBAR ${c.hbar} or ETH ${c.eth}. Every change of mode is a note line on the ledger.`);
   }
 
   function renderMeta(state) {

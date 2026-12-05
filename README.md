@@ -311,6 +311,14 @@ HBAR/ETH price and its source (Hedera exchange rate, Chainlink ETH/USD on Sepoli
   run at a loss; a failed mint is refunded and the refund is on the ledger.
 - HCS fees are read from the mirror node and booked once each by a fee book; no paid record
   queries.
+- **Adaptive.** Every 5 minutes paidcheck reads what it can spend (HBAR and USDC on its Hedera
+  account, ETH on its Sepolia wallet) and picks a mode. `normal`: base prices. `saving` (under
+  100 HBAR or 0.02 ETH): the `/mint` margin doubles, the payee board is read every 2 h
+  instead of 30 min, and it stops buying from sellers for the board. `closing` (under 20 HBAR
+  or 0.003 ETH, too little to finish a mint safely): new `/mint` and `/probe` get 503, while
+  `/check`, which pays for itself, and watch keep running. Every change of mode is a `note`
+  line on the HCS ledger with the balances behind it; the current mode is in
+  `GET /public/state` (`economy`) and on the page. Lines: `ECONOMY_*` in `.env.example`.
 - Every line carries an idempotency key `k`, and the ledger counts each key once. An HCS
   message cannot be deleted, so three probe lines that were written twice (sequence numbers
   92/94, 105/107 and 137/139, a script and the API writing the same line seconds apart) stay

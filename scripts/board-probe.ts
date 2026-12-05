@@ -28,6 +28,7 @@ import { fetchTarget402, type BoardTarget } from "../packages/api/src/board.js";
 import { checkContextFrom } from "../packages/api/src/check.js";
 import { HBAR, ProbeStore, probeEntry, runProbe, writeProbeLines, type ProbeRecord } from "../packages/api/src/probe.js";
 import { loadMinterContext, parseEcdsaKey } from "../packages/api/src/context.js";
+import { economyMode } from "../packages/api/src/economy.js";
 
 const buy = process.argv.includes("--buy");
 const only = process.argv.flatMap((a, i, all) => (all[i - 1] === "--only" ? [a] : []));
@@ -36,6 +37,14 @@ const MAX_USDC = BigInt(Math.round(Number(process.env.BOARD_PROBE_MAX_USDC ?? 0.
 const SKIP = [/^https:\/\/api\.paidcheck\.dev\//, /^https:\/\/shopper-service-xi\.vercel\.app\//];
 
 const ctx = await loadMinterContext();
+// Adaptive: board purchases are optional spending; only in normal mode (economy.ts).
+if (buy) {
+  const e = await economyMode(ctx);
+  if (e.mode !== "normal") {
+    console.log(`economy is ${e.mode} (${e.reason}): not buying for the board`);
+    process.exit(0);
+  }
+}
 const cctx = checkContextFrom(ctx);
 const store = new ProbeStore(process.env.PROBES_DIR?.trim() || "data/probes");
 const board = JSON.parse(await readFile(process.env.BOARD_FILE?.trim() || "data/board.json", "utf8")) as { targets: BoardTarget[] };

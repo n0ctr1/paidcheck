@@ -32,6 +32,7 @@ import { bazaarResourceServerExtension, declareDiscoveryExtension } from "@x402/
 import type { PaymentRequirement } from "@paidcheck/binding";
 import { ProbeStore, mountProbe, probePrice, writeProbeLines, type ProbeTarget } from "./probe.js";
 import { hbarRate, tinybarFor } from "./pricing.js";
+import type { Economy } from "./economy.js";
 import { idempotency } from "./idempotency.js";
 import { mountBoard } from "./board.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
@@ -72,6 +73,8 @@ export interface AppOptions {
   probesDir?: string;
   /** Scan the payee board periodically (main: true; tests: off). */
   boardScan?: boolean;
+  /** Adaptive behaviour from paidcheck's balances (economy.ts); absent in tests = normal. */
+  economy?: Economy;
   boardFile?: string;
   /** Public origin of the API and paidcheck's own identity, for GET /public/state. */
   publicBaseUrl?: string;
@@ -171,6 +174,9 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
     rateLimit(ipLimit, clientIp),
     rateLimit(sellerLimit, async (c) => String(((await c.req.json().catch(() => ({}))) as MintInput).seller?.accountId)),
     async (c) => {
+      if (opts.economy?.state.mode === "closing") {
+        return c.json({ error: "paused: paidcheck's balances are below its closing line, too low to finish a mint safely (see /public/state economy)" }, 503);
+      }
       const input = (await c.req.json().catch(() => null)) as MintInput;
       try {
         assertMintInput(input);
@@ -386,7 +392,7 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
   app.use("/check", idem, checkBookkeeping, paid);
   app.use("/probe", idem);
   app.use("/fixtures/*", idem);
-  if (opts.probeClient) mountProbe(app, ctx, { paid, getCheckCtx, client: opts.probeClient, store: probes, targets: probeTargets });
+  if (opts.probeClient) mountProbe(app, ctx, { paid, getCheckCtx, client: opts.probeClient, store: probes, targets: probeTargets, mode: () => opts.economy?.state.mode ?? "normal" });
   if (opts.fixtures) mountFixtures(app, server, opts.fixtures);
   app.post("/check", checkHandler(ctx, getCheckCtx));
 
@@ -458,13 +464,14 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
   });
   mountPublic(app, ctx, {
     checkPriceUsd: formatUnits(CHECK_PRICE_ATOMIC, 6),
-    getCheckCtx, watch, publicBaseUrl: opts.publicBaseUrl ?? "https://api.paidcheck.dev", self: opts.self,
+    getCheckCtx, watch, publicBaseUrl: opts.publicBaseUrl ?? "https://api.paidcheck.dev", self: opts.self, economy: opts.economy,
     fixturePaths: opts.fixtures ? { honest: "/fixtures/weather", impostor: "/fixtures/impostor/weather" } : undefined,
   });
   // After mountPublic: its CORS middleware for /public/* must run before /public/board.
   mountBoard(app, getCheckCtx, {
     file: opts.boardFile ?? process.env.BOARD_FILE?.trim() ?? "data/board.json",
     scan: opts.boardScan ?? false,
+    everyMs: () => opts.economy?.boardEveryMs() ?? 30 * 60_000,
     probes,
   });
 

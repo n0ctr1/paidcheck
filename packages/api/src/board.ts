@@ -153,7 +153,7 @@ export function boardSummary(results: BoardResult[]) {
   };
 }
 
-export function mountBoard(app: Hono, getCheckCtx: () => CheckContext, o: { file: string; scan: boolean; everyMs?: number; probes?: ProbeStore }) {
+export function mountBoard(app: Hono, getCheckCtx: () => CheckContext, o: { file: string; scan: boolean; everyMs?: number | (() => number); probes?: ProbeStore }) {
   const store = new BoardStore(o.file);
   let running: Promise<void> | null = null;
   let lock: Promise<unknown> = Promise.resolve();
@@ -173,7 +173,10 @@ export function mountBoard(app: Hono, getCheckCtx: () => CheckContext, o: { file
 
   if (o.scan) {
     setTimeout(() => void scanAll(), 20_000).unref?.();
-    setInterval(() => void scanAll(), o.everyMs ?? 30 * 60_000).unref?.();
+    // The interval is read again before each scan: the economy slows it down in saving mode.
+    const every = () => (typeof o.everyMs === "function" ? o.everyMs() : o.everyMs ?? 30 * 60_000);
+    const next = () => setTimeout(() => { void scanAll(); next(); }, every()).unref?.();
+    next();
   }
 
   app.get("/public/board", async (c) => {

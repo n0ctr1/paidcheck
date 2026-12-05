@@ -10,6 +10,7 @@
  * store, the fixtures' live 402 answers, the chain and HCS.
  */
 import type { Hono } from "hono";
+import type { Economy } from "./economy.js";
 import { cors } from "hono/cors";
 import type { HcsMessage, LedgerEntry } from "@paidcheck/ledger";
 import { errorMessage, type MinterContext } from "@paidcheck/minter";
@@ -100,6 +101,7 @@ export function mountPublic(app: Hono, ctx: MinterContext, opts: {
   publicBaseUrl: string;
   self?: { agentId: string; name: string };
   fixturePaths?: { honest: string; impostor: string };
+  economy?: Economy;
 }) {
   app.use("/public/*", cors({ origin: PUBLIC_ORIGINS, allowMethods: ["GET"] }));
 
@@ -156,6 +158,7 @@ export function mountPublic(app: Hono, ctx: MinterContext, opts: {
       topics: ctx.topics,
       usdc: ctx.usdcTokenId,
       prices: { checkUsd: opts.checkPriceUsd, mintMarginUsd: ctx.marginUsd },
+      economy: opts.economy?.view() ?? null,
       agents: a.ok ? a.v : { error: a.error },
       demo: d.ok ? d.v : { error: d.error },
       book: b.ok ? b.v : { error: b.error },

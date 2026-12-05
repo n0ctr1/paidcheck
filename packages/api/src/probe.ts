@@ -387,9 +387,12 @@ export async function probeUrlOf(c: Context): Promise<string | undefined> {
 export function mountProbe(app: import("hono").Hono, ctx: MinterContext, opts: {
   paid: MiddlewareHandler; getCheckCtx: () => CheckContext; client: x402Client; store: ProbeStore;
   targets: Map<string, ProbeTarget>;
+  /** "closing" refuses new probes before any 402: a probe buys before it is paid back. */
+  mode?: () => string;
 }) {
   /** Before payment: read the seller's 402, so the price is known and bad targets cost nothing. */
   const target: MiddlewareHandler = async (c, next) => {
+    if (opts.mode?.() === "closing") return c.json({ error: "paused: paidcheck's balances are below its closing line (see /public/state economy)" }, 503);
     const url = await probeUrlOf(c);
     if (!url || !/^https:\/\//.test(url)) return c.json({ error: "give ?url=<https x402 resource>" }, 400);
     const hit = opts.targets.get(url);
