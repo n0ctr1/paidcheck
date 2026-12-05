@@ -10,11 +10,24 @@ import { createClientHederaSigner } from "@x402/hedera";
 import { ExactHederaScheme } from "@x402/hedera/exact/client";
 import { parseEcdsaKey } from "./context.js";
 import { probePolicy } from "./probe.js";
+import { signSelfDelegations } from "./selfDelegation.js";
+import { privateKeyToAccount } from "viem/accounts";
+import { HBAR_ASSET } from "@paidcheck/minter";
 
 const ctx = await loadMinterContext();
 const facilitator = new HTTPFacilitatorClient({ url: process.env.X402_FACILITATOR_URL?.trim() || "https://api.testnet.blocky402.com" });
 const publicBaseUrl = (process.env.PUBLIC_BASE_URL?.trim() || "https://api.paidcheck.dev").replace(/\/$/, "");
-const self = JSON.parse(await readFile("deployments/hedera-testnet.json", "utf8")).self as { agentId: string; name: string } | undefined;
+const selfAgent = JSON.parse(await readFile("deployments/hedera-testnet.json", "utf8")).self as { agentId: string; name: string } | undefined;
+// paidcheck's own payee delegations (selfDelegation.ts); without them its 402 answers still
+// carry the agent, and buyers fall back to the Hedera profile (verified-alias).
+const self = selfAgent ? {
+  ...selfAgent,
+  delegations: await signSelfDelegations({
+    agentId: selfAgent.agentId, wallet: privateKeyToAccount(parseEcdsaKey(process.env.HEDERA_PRIVATE_KEY!)),
+    payTo: ctx.operatorAccountId, endpoint: publicBaseUrl, assets: [ctx.usdcTokenId, HBAR_ASSET],
+    mirrorUrl: ctx.mirrorUrl, hederaRpc: process.env.HEDERA_RPC_URL?.trim() || "https://testnet.hashio.io/api",
+  }).catch((e) => { console.error(`self delegations: ${e instanceof Error ? e.message : String(e)}`); return undefined; }),
+} : undefined;
 // Demo fixtures need a finished /mint of FIXTURE_LABEL (default "weather") whose endpoint is
 // <public API>/fixtures/weather; its agent id is read from that job, not configured.
 const fixtureName = `${process.env.FIXTURE_LABEL?.trim() || "weather"}.${ctx.parentName}`;

@@ -75,7 +75,8 @@ export interface AppOptions {
   boardFile?: string;
   /** Public origin of the API and paidcheck's own identity, for GET /public/state. */
   publicBaseUrl?: string;
-  self?: { agentId: string; name: string };
+  /** paidcheck's own agent; delegations by asset (selfDelegation.ts) go into its 402 extra. */
+  self?: { agentId: string; name: string; delegations?: Record<string, unknown> };
 }
 
 export function publicJob(job: MintJob) {
@@ -277,18 +278,21 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
   };
   // paidcheck's own identity in its 402 answers (ERC-8478 section 1: extra.erc8004), so a buyer
   // can check paidcheck itself: agent wallet = the EVM alias of payTo (Hedera profile).
-  const ownExtra = {
-    ...(opts.self ? { erc8004: { registry: `eip155:${HEDERA_TESTNET_CHAIN_ID}:${ERC8004_TESTNET.identityRegistry}`, agentId: opts.self.agentId } } : {}),
+  const ownExtra = (asset: string) => ({
+    ...(opts.self ? { erc8004: {
+      registry: `eip155:${HEDERA_TESTNET_CHAIN_ID}:${ERC8004_TESTNET.identityRegistry}`, agentId: opts.self.agentId,
+      ...(opts.self.delegations?.[asset] ? { delegation: opts.self.delegations[asset] } : {}),
+    } } : {}),
     idempotency: { supported: true, header: "Idempotency-Key" },
-  };
+  });
   /** One price in micro-USD, offered in USDC and in HBAR (pricing.ts). */
   const both = (o: { maxTimeoutSeconds: number; usdAtomic: (rc: HTTPRequestContext) => Promise<bigint> }): PaymentOption[] => [
     {
-      scheme: "exact", network: NETWORK, payTo: ctx.operatorAccountId, maxTimeoutSeconds: o.maxTimeoutSeconds, extra: ownExtra,
+      scheme: "exact", network: NETWORK, payTo: ctx.operatorAccountId, maxTimeoutSeconds: o.maxTimeoutSeconds, extra: ownExtra(ctx.usdcTokenId),
       price: async (rc: HTTPRequestContext) => ({ amount: (await o.usdAtomic(rc)).toString(), asset: ctx.usdcTokenId }),
     },
     {
-      scheme: "exact", network: NETWORK, payTo: ctx.operatorAccountId, maxTimeoutSeconds: o.maxTimeoutSeconds, extra: ownExtra,
+      scheme: "exact", network: NETWORK, payTo: ctx.operatorAccountId, maxTimeoutSeconds: o.maxTimeoutSeconds, extra: ownExtra(HBAR_ASSET),
       price: async (rc: HTTPRequestContext) => ({ amount: tinybarFor(await o.usdAtomic(rc), await hbarRate(ctx)).toString(), asset: HBAR_ASSET }),
     },
   ];
