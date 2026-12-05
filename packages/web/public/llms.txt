@@ -61,6 +61,7 @@ Try it: `https://api.paidcheck.dev/fixtures/weather` is an honest test seller (`
 Base URL: https://api.paidcheck.dev
 
 - `POST /check` (x402, priced per call; the current price is `prices.checkUsd` in `/public/state`): body `{ "url": "..." }`, `{ "requirement": {...}, "resourceUrl": "..." }` or `{ "paymentRequired": {...} }`. Returns reports with `tier`, `outcomes`, `identity`, `readAt` and `hcsRef` (the verdict on HCS).
+- `POST /probe?url=<x402 resource>` (x402; the seller's price + 50% + the /check price): paidcheck checks the seller, buys once with its own account (only from a bound payee), replays the paid request and reads the mirror node. Returns `checks` P1 (exact debit), P2 (2xx in time), P3 (no second debit on replay), P4 (paid to the bound payTo), each pass, fail, not-read or not-run, with `hcsRef`. Use it before a large payment to a seller you have not paid before.
 - `GET /agents/<name>`: free. The finished identity of `<name>.paidcheck.eth`.
 - `GET /public/state`: free. Agents, watch state, live demo checks, prices and the revenue and cost ledger.
 - `GET /health`: free.

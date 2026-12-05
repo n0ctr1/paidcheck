@@ -199,6 +199,7 @@ Agents can set it up on their own from https://paidcheck.dev/llms.txt.
 | `POST /mint/:id/pay` | quote, x402 | pay and start the mint |
 | `GET /mint/:id`, `POST /mint/:id/resume` | free | job state; nudge the worker after `setAgentWallet` |
 | `POST /mint/:id/delegation` | free | keep the seller's delegation, accepted only if it checks `verified-delegation` |
+| `POST /probe?url=` | service price + 50% + $0.005, x402 | paidcheck checks the seller (I1-I5), buys once only from a bound payee with its own account, replays the paid request and reads the mirror node: P1 exact debit, P2 2xx in time, P3 no second debit, P4 paid to the bound `payTo`; the result goes to HCS, the purchase to the ledger as a cost |
 | `GET /agents/:name` | free | the finished mint of a name |
 | `POST /check` | $0.005, x402 | `{ url }`, `{ requirement, resourceUrl }` or `{ paymentRequired }`; returns reports with `hcsRef` |
 | `GET /public/state` | free | agents with watch state, the live demo checks, the ledger summed by type and tag |
