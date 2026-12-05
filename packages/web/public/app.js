@@ -218,7 +218,15 @@
       t(b.usd.costs, "costs: gas, HCS"),
       t(b.usd.netReal, "net, excluding fixtures"),
       t(b.usd.revenueFixture, "fixture payments (not revenue)"));
-    $("book-table").replaceChildren(el("table", {},
+    // Where the costs went: the four groups add up to the costs above (public.ts costGroup).
+    const by = b.costsBy;
+    const split = by ? el("p", { class: "more" },
+      `Costs by purpose: serving paid calls ${usd(by.serving)} (HCS fees, gas of paid mints), `
+      + `inputs bought from other sellers ${usd(by.inputs)} (board and probe purchases), `
+      + `paidcheck's own identity and fixture accounts ${usd(by.setup)}, `
+      + `mints of paidcheck's own fixtures and tests ${usd(by.demo)}. `,
+      el("b", {}, `Paid calls minus the cost of serving them: ${usd(b.perSale)}.`)) : el("span");
+    $("book-table").replaceChildren(split, el("table", {},
       el("tr", {}, el("th", {}, "#"), el("th", {}, "When"), el("th", {}, "Type"), el("th", {}, "Item"), el("th", { class: "r" }, "Amount"), el("th", { class: "r" }, "USD"), el("th", {}, "Tx")),
       b.lines.slice(0, 12).map((l) => el("tr", {},
         el("td", {}, link(`${HASHSCAN}/topic/${b.topic}`, l.seq)),

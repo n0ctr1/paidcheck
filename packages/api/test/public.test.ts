@@ -1,11 +1,21 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cached, readBook } from "../src/public.js";
+import { cached, costGroup, readBook } from "../src/public.js";
 
 const msg = (seq: number, m: object) => ({ sequence_number: seq, consensus_timestamp: "1796360442.000000001", message: Buffer.from(JSON.stringify(m)).toString("base64") });
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe("readBook", () => {
+  it("splits costs by purpose: gas of a paid mint serves a sale, of an unpaid one is demo", () => {
+    const real = new Set(["j1"]);
+    expect(costGroup({ k: "j1:cost:sepolia.registerName", item: "sepolia.gas:sepolia.registerName", job: "j1" }, real)).toBe("serving");
+    expect(costGroup({ k: "j2:cost:hedera.register", item: "hedera.gas:hedera.register", job: "j2" }, real)).toBe("demo");
+    expect(costGroup({ k: "hcs-fees:3", item: "hcs.fees:2 messages" }, real)).toBe("serving");
+    expect(costGroup({ k: "probe:x:purchase", item: "board.purchase" }, real)).toBe("inputs");
+    expect(costGroup({ k: "self:hedera:0x1", item: "hedera.gas:paidcheck-agent-uri" }, real)).toBe("setup");
+    expect(costGroup({ k: "fixture-account:buyer:fee", item: "hedera.fee:account-create" }, real)).toBe("setup");
+  });
+
   it("sums the ledger topic by type and tag; fixture revenue is never real revenue", async () => {
     const pages = [
       { messages: [
@@ -25,6 +35,8 @@ describe("readBook", () => {
     expect(urls[1]).toBe("https://mirror.example/api/v1/topics/0.0.1/messages?page=2");
     expect(b.usd).toMatchObject({ revenueReal: "0.700000", revenueFixture: "0.600000", costs: "0.050000", seed: "20.000000", netReal: "0.650000" });
     expect(b.lines.map((l) => l.seq)).toEqual(["4", "3", "2", "1"]);
+    expect(b.costsBy).toEqual({ serving: "0.050000", inputs: "0.000000", setup: "0.000000", demo: "0.000000" });
+    expect(b.perSale).toBe("0.650000");
   });
 
   it("counts a line written twice under the same key once", async () => {

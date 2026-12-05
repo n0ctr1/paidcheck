@@ -38,8 +38,30 @@ export interface Book {
   topic: string;
   /** USD sums; revenue and refunds split by tag so fixture traffic is never counted as revenue. */
   usd: { revenueReal: string; revenueFixture: string; refundsReal: string; refundsFixture: string; costs: string; seed: string; funding: string; netReal: string };
+  /**
+   * The same costs, split by what they paid for (costGroup). Nothing is left out: the four
+   * groups add up to usd.costs, and netReal stays the headline figure.
+   */
+  costsBy: Record<CostGroup, string>;
+  /** revenueReal - refundsReal - costsBy.serving: what the paid calls earned over what serving them cost. */
+  perSale: string;
   counts: Record<string, number>;
   lines: BookLine[];
+}
+
+export type CostGroup = "serving" | "inputs" | "setup" | "demo";
+
+/**
+ * serving: costs of answering paid calls (HCS fees for verdicts and ledger lines, gas of mints
+ * a real customer paid for); inputs: purchases from other sellers (board, probes); setup:
+ * paidcheck's own identity and the accounts of its fixtures; demo: gas of mints that no
+ * outside customer paid for (paidcheck's fixtures and test runs).
+ */
+export function costGroup(l: { k: string; item: string; job?: string }, realJobs: Set<string>): CostGroup {
+  if (l.job) return realJobs.has(l.job) ? "serving" : "demo";
+  if (l.k.startsWith("self:") || l.k.startsWith("fixture-account:")) return "setup";
+  if (/^(board|probe)\./.test(l.item)) return "inputs";
+  return "serving";
 }
 
 const add = (a: number, s: string) => a + (Number(s) || 0);
@@ -49,6 +71,8 @@ const usd = (n: number) => n.toFixed(6);
 export async function readBook(mirrorUrl: string, topic: string, keep = 40): Promise<Book> {
   const base = mirrorUrl.replace(/\/$/, "");
   const lines: BookLine[] = [];
+  const costs: { k: string; item: string; job?: string; usd: string }[] = [];
+  const realJobs = new Set<string>();
   const seen = new Set<string>();
   let url: string | null = `${base}/api/v1/topics/${topic}/messages?order=asc&limit=100`;
   for (let page = 0; url && page < 50; page++) {
@@ -64,6 +88,8 @@ export async function readBook(mirrorUrl: string, topic: string, keep = 40): Pro
       // (an HCS message cannot be deleted), so only the first copy counts.
       if (seen.has(l.k)) continue;
       seen.add(l.k);
+      if (l.t === "cost") costs.push({ k: l.k, item: l.item, job: l.job, usd: l.usd });
+      if (l.t === "revenue" && l.tag === "real" && l.job) realJobs.add(l.job);
       lines.push({
         seq: String(m.sequence_number), at: new Date(Number(m.consensus_timestamp.split(".")[0]) * 1000).toISOString(),
         t: l.t, tag: l.tag, item: l.item, amt: l.amt, unit: l.unit, usd: l.usd, ref: l.ref, from: l.from,
@@ -81,8 +107,12 @@ export async function readBook(mirrorUrl: string, topic: string, keep = 40): Pro
     else if (l.t === "seed") s.seed = add(s.seed, l.usd);
     else if (l.t === "funding") s.funding = add(s.funding, l.usd);
   }
+  const by: Record<CostGroup, number> = { serving: 0, inputs: 0, setup: 0, demo: 0 };
+  for (const c of costs) by[costGroup(c, realJobs)] = add(by[costGroup(c, realJobs)], c.usd);
   return {
     topic,
+    costsBy: { serving: usd(by.serving), inputs: usd(by.inputs), setup: usd(by.setup), demo: usd(by.demo) },
+    perSale: usd(s.revenueReal - s.refundsReal - by.serving),
     usd: {
       revenueReal: usd(s.revenueReal), revenueFixture: usd(s.revenueFixture), refundsReal: usd(s.refundsReal), refundsFixture: usd(s.refundsFixture),
       costs: usd(s.costs), seed: usd(s.seed), funding: usd(s.funding), netReal: usd(s.revenueReal - s.refundsReal - s.costs),
