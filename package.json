@@ -30,6 +30,7 @@
     "@hono/node-server": "^2.1.11",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@noble/curves": "^1.9.1",
+    "@tachibtc/tachi-sdk-ts": "^0.3.0",
     "@x402/core": "^2.33.0",
     "@x402/extensions": "^2.33.0",
     "@x402/fetch": "^2.33.0",
@@ -37,6 +38,7 @@
     "@x402/hono": "^2.33.0",
     "dotenv": "^18.0.10",
     "hono": "^4.13.23",
+    "solc": "^0.8.28",
     "viem": "^2.58.8",
     "zod": "^4.6.7"
   },
