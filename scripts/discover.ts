@@ -43,11 +43,14 @@ console.log(`2. MCP ${mcpUrl}: list_agents`);
 const mcp = new Client({ name: "discover", version: "1.0.0" });
 await mcp.connect(new StreamableHTTPClientTransport(new URL(mcpUrl)));
 const listed = await mcp.callTool({ name: "list_agents", arguments: {} });
-const agents = JSON.parse((listed.content as { text: string }[])[0]!.text) as { name: string; agentId: string; watch: string | null }[];
+const agents = JSON.parse((listed.content as { text: string }[])[0]!.text) as { name: string; agentId: string; watch: string | null; endpoint: string }[];
 await mcp.close();
 for (const a of agents) console.log(`   ${a.name}  ERC-8004 #${a.agentId}  watch ${a.watch ?? "-"}`);
 const want = process.argv[2];
-const agent = agents.find((a) => (want ? a.name === `${want}.${ROOT}` || a.name === want : a.watch === "bound"));
+// Without a name: the first bound agent with a reachable endpoint (".invalid" never resolves,
+// RFC 2606; such names are test mints without a live service).
+const agent = agents.find((a) => (want ? a.name === `${want}.${ROOT}` || a.name === want
+  : a.watch === "bound" && !new URL(a.endpoint).hostname.endsWith(".invalid")));
 if (!agent) throw new Error(want ? `no agent ${want}` : "no bound agent");
 
 console.log(`3. ${agent.name}`);
