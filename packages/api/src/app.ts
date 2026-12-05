@@ -31,6 +31,7 @@ import { bazaarResourceServerExtension, declareDiscoveryExtension } from "@x402/
 import type { PaymentRequirement } from "@paidcheck/binding";
 import { ProbeStore, mountProbe, probePrice, writeProbeLines } from "./probe.js";
 import { idempotency } from "./idempotency.js";
+import { mountBoard } from "./board.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { createServer as createMcpServer } from "@paidcheck/mcp";
 import { mountPublic } from "./public.js";
@@ -67,6 +68,9 @@ export interface AppOptions {
   /** x402 client paying from paidcheck's own account; enables POST /probe. */
   probeClient?: x402Client;
   probesDir?: string;
+  /** Scan the payee board periodically (main: true; tests: off). */
+  boardScan?: boolean;
+  boardFile?: string;
   /** Public origin of the API and paidcheck's own identity, for GET /public/state. */
   publicBaseUrl?: string;
   self?: { agentId: string; name: string };
@@ -267,6 +271,12 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
     identity: { ens: "weather.paidcheck.eth", registry: "eip155:296:0x8004A818BFB912233c491871b3d84c89A494BD9e", agentId: "233" },
     hcsRef: "0.0.11722273/9",
   };
+  // paidcheck's own identity in its 402 answers (ERC-8478 section 1: extra.erc8004), so a buyer
+  // can check paidcheck itself: agent wallet = the EVM alias of payTo (Hedera profile).
+  const ownExtra = {
+    ...(opts.self ? { erc8004: { registry: `eip155:${HEDERA_TESTNET_CHAIN_ID}:${ERC8004_TESTNET.identityRegistry}`, agentId: opts.self.agentId } } : {}),
+    idempotency: { supported: true, header: "Idempotency-Key" },
+  };
   const paid = paymentMiddleware(
     {
       "POST /mint/:id/pay": {
@@ -291,6 +301,7 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
           payTo: ctx.operatorAccountId,
           maxTimeoutSeconds: 60,
           price: { amount: CHECK_PRICE_ATOMIC.toString(), asset: ctx.usdcTokenId },
+          extra: ownExtra,
         },
         resource: `${base}/check`,
         description: "paidcheck /check: is this x402 payTo the agent's? ERC-8478 + ENS + Hedera profile",
@@ -324,6 +335,7 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
             if (!t) throw new Error("no probe target");
             return { amount: probePrice(BigInt(t.requirement.amount ?? 0)).toString(), asset: ctx.usdcTokenId };
           },
+          extra: ownExtra,
         },
         resource: `${base}/probe`,
         description: "paidcheck /probe: buy once from the seller and check P1-P4 (exact debit, 2xx, no double charge, paid to the bound payTo)",
@@ -431,6 +443,11 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
     checkPriceUsd: formatUnits(CHECK_PRICE_ATOMIC, 6),
     getCheckCtx, watch, publicBaseUrl: opts.publicBaseUrl ?? "https://api.paidcheck.dev", self: opts.self,
     fixturePaths: opts.fixtures ? { honest: "/fixtures/weather", impostor: "/fixtures/impostor/weather" } : undefined,
+  });
+  // After mountPublic: its CORS middleware for /public/* must run before /public/board.
+  mountBoard(app, getCheckCtx, {
+    file: opts.boardFile ?? process.env.BOARD_FILE?.trim() ?? "data/board.json",
+    scan: opts.boardScan ?? false,
   });
 
   /** Runs between verify and settle: records which payment this is, does no work. */

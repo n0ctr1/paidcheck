@@ -147,7 +147,44 @@
         el("td", { class: "r" }, x.paidUsd ? usd(x.paidUsd) : "")))));
   }
 
-  // ---- 04: book ----
+  // ---- 04: payee board ----
+  function renderBoard(b) {
+    const box = $("board-table");
+    if (!b || !Array.isArray(b.results)) return box.replaceChildren(el("p", { class: "wait" }, "could not read the board"));
+    if (!b.results.length) return box.replaceChildren(el("p", { class: "wait" }, "first scan running…"));
+    const m = b.summary;
+    const t = (v, label) => el("div", {}, el("b", {}, String(v)), el("span", {}, label));
+    $("board-totals").replaceChildren(
+      t(`${m.bound} / ${m.payees}`, "payees bound to an identity"),
+      t(m.bindable, "payees that could be bound"),
+      t(m.idempotent, "services safe to retry"),
+      t(m.services, "services read"));
+    const asset = (a) => (a === "0.0.0" ? "HBAR" : a === "0.0.429274" || a === "0.0.456858" ? "USDC" : a);
+    const amount = (e) => (e.amount == null ? "" : e.asset === "0.0.0" ? `${trim(String(Number(e.amount) / 1e8))} HBAR` : `${trim(String(Number(e.amount) / 1e6))} ${asset(e.asset)}`);
+    const scan = (net) => (net === "hedera:mainnet" ? "https://hashscan.io/mainnet" : HASHSCAN);
+    const rows = [];
+    for (const r of b.results) {
+      if (r.error) {
+        rows.push(el("tr", {}, el("td", {}, r.host), el("td", { colspan: "5", class: "dim" }, `not read: ${r.error}`)));
+        continue;
+      }
+      r.entries.forEach((e, i) => rows.push(el("tr", {},
+        el("td", {}, i === 0 ? [link(r.url, r.host), r.source === "paidcheck itself" ? [" ", el("span", { class: "tag fixture" }, "control")] : ""] : ""),
+        el("td", { class: "nw" }, `${e.network.replace("hedera:", "")} · ${amount(e)}`),
+        el("td", {}, link(`${scan(e.network)}/account/${e.payTo}`, e.payTo)),
+        el("td", {}, el("span", { class: `tag ${e.tier === "bound" ? "real" : "fixture"}` }, e.tier), " ", el("span", { class: "dim" }, e.ens ?? e.outcomes.erc8478)),
+        el("td", {}, e.bindable ? "yes" : e.bindable === false ? "no" : "?"),
+        el("td", {}, e.idempotency ? "yes" : "no"))));
+    }
+    const last = b.results.map((r) => r.checkedAt).sort().pop();
+    box.replaceChildren(el("table", {},
+      el("tr", {}, el("th", {}, "Service"), el("th", {}, "Network · price"), el("th", {}, "payTo"), el("th", {}, "Tier"), el("th", {}, "Bindable"), el("th", {}, "Retry-safe")),
+      rows),
+      el("p", { class: "more" }, `Last read ${last ? new Date(last).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : ""}. Add your endpoint: `,
+        el("code", {}, `curl -X POST ${API}/board -H 'content-type: application/json' -d '{"url":"https://…"}'`)));
+  }
+
+  // ---- 05: book ----
   function renderBook(state) {
     const b = state.book;
     if (!b || b.error) return $("book-table").replaceChildren(el("p", { class: "wait" }, `could not read the ledger: ${b && b.error}`));
@@ -191,6 +228,8 @@
     n.className = `live ${ok ? "up" : "down"}`;
     n.querySelector("span").textContent = text;
   }
+
+  fetch(`${API}/public/board`).then((r) => r.json()).then(renderBoard).catch(() => renderBoard(null));
 
   fetch(`${API}/public/state`)
     .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })

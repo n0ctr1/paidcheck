@@ -45,7 +45,8 @@ function weather() {
 export function mountFixtures(app: Hono, server: x402ResourceServer, cfg: FixtureConfig) {
   // One object shared with the x402 route config: updated before each request below.
   const erc8004: { registry: string; agentId: string; delegation: unknown } = { registry: cfg.registry, agentId: cfg.agentId, delegation: null };
-  const extra = { erc8004 };
+  // Same shape other Hedera sellers use to say a retry with the same key is not charged again.
+  const extra = { erc8004, idempotency: { supported: true, header: "Idempotency-Key" } };
   const option = (payTo: string | (() => Promise<string>)) => ({ scheme: "exact", network: cfg.network as `${string}:${string}`, payTo: typeof payTo === "string" ? payTo : () => payTo(), price: { amount: cfg.amount, asset: cfg.asset }, extra });
   const paid: MiddlewareHandler = paymentMiddleware({
     "GET /fixtures/weather": { accepts: option(cfg.sellerPayTo), resource: `${cfg.publicBaseUrl}/fixtures/weather`, description: `${NOTICE} (honest seller)`, mimeType: "application/json" },

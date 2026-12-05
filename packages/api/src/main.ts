@@ -42,7 +42,7 @@ const probeClient = x402Client.fromConfig({
   )) }],
   spendControls: { maxAmountPerPayment: `$${formatUnits(PROBE_MAX_ATOMIC, 6)}` },
 });
-const { app, sweep, watch } = createApp(ctx, { facilitator, fixtures, publicBaseUrl, self, probeClient, quotesPerMinute: Number(process.env.QUOTE_RATE_PER_MIN ?? 10) });
+const { app, sweep, watch } = createApp(ctx, { facilitator, fixtures, publicBaseUrl, self, probeClient, boardScan: process.env.BOARD_SCAN !== "off", quotesPerMinute: Number(process.env.QUOTE_RATE_PER_MIN ?? 10) });
 // Resume unfinished jobs now, then keep checking (waiting jobs need the seller's setAgentWallet).
 await sweep();
 setInterval(() => void sweep().catch((e) => console.error("sweep:", e)), 30_000);

@@ -27,8 +27,16 @@ export interface CheckContext {
   registryChains: RegistryChain[];
   sepolia: PublicClient<Transport, Chain>;
   hederaMirrorUrl: string;
+  /** Mirror node for hedera:mainnet payees (public, read-only). */
+  hederaMainnetMirrorUrl?: string;
   now?: () => bigint;
 }
+
+export const HEDERA_MAINNET_MIRROR = "https://mainnet.mirrornode.hedera.com";
+
+/** The mirror node of the payee's own network: a 0.0.x id names different accounts on each. */
+export const mirrorFor = (ctx: CheckContext, network: string) =>
+  network === "hedera:mainnet" ? (ctx.hederaMainnetMirrorUrl ?? HEDERA_MAINNET_MIRROR) : ctx.hederaMirrorUrl;
 
 export interface CheckReport {
   resource: string;
@@ -55,7 +63,7 @@ export async function checkRequirement(ctx: CheckContext, requirement: PaymentRe
 
   // Hedera profile: payTo 0.0.x -> mirror node account.
   let account: Awaited<ReturnType<typeof readHederaAccount>> | undefined;
-  if (isHederaAccountId(requirement.payTo)) account = await readHederaAccount(ctx.hederaMirrorUrl, requirement.payTo).catch(() => undefined);
+  if (isHederaAccountId(requirement.payTo)) account = await readHederaAccount(mirrorFor(ctx, requirement.network), requirement.payTo).catch(() => undefined);
   const hedera = identity
     ? checkHederaPayee(requirement, identity, reads?.agentWallet, reads?.agentWalletCode, account)
     : { outcome: "not-hedera" as const, account: null, evmAddress: null };
