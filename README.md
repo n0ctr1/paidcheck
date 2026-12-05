@@ -315,3 +315,7 @@ npx tsx scripts/check-payee.ts https://api.paidcheck.dev/fixtures/impostor/weath
 
 Deployment: one API instance per operator key (it is the only writer of its Sepolia and
 Hedera transactions), behind Caddy for TLS; the public page is the static `packages/web/public`.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
