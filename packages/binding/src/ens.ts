@@ -7,6 +7,8 @@
  * - I5 ENSIP-31: the requirement's network and asset are in the name's payment preference
  * A record that is absent means the name does not vouch (ens-unlinked); a record that is
  * present and names something else contradicts the payee (ens-mismatch).
+ * A name that is not registered at the block (unregistered, expired, or a parent gone) vouches
+ * for nothing, whatever its resolver still answers: ens-unlinked with every check absent.
  */
 import { decodeAbiParameters, recoverTypedDataAddress, type Address, type Hex } from "viem";
 import { consentDomain, consentTypes, decodeEvmInteropAddress, ensip25Key, namehash } from "@paidcheck/ens-v2";
@@ -29,11 +31,15 @@ export interface EnsReads {
   /** accounts[<chain>][<payee evm>] for the payee, raw. */
   accountProof: Hex;
   paymentPreference: Hex;
+  /** Registry state of the name at the block; absent = not read (treated as registered). */
+  registration?: { active: boolean; owner: Address; expiry: bigint };
 }
 
 export interface EnsAnswer {
   outcome: EnsOutcome;
   name: string | null;
+  /** false when the name is unregistered or expired at the block. */
+  registered?: boolean;
   checks: { I2: CheckState; I3: CheckState; I4: CheckState; I5: CheckState };
 }
 
@@ -57,6 +63,9 @@ export async function checkEns(input: EnsInput, reads: EnsReads | null): Promise
   if (!input.claimedName || !reads || reads.name !== input.claimedName) {
     return { outcome: "ens-unlinked", name: input.claimedName ?? null, checks: { ...absentAll } };
   }
+  if (reads.registration && !reads.registration.active) {
+    return { outcome: "ens-unlinked", name: reads.name, registered: false, checks: { ...absentAll } };
+  }
   const key = ensip25Key(input.identity.chainId, input.identity.registry, input.identity.agentId);
   // ENSIP-25: "Any non-empty value" verifies.
   const I2: CheckState = reads.texts[key] ? "pass" : "absent";
@@ -74,7 +83,7 @@ export async function checkEns(input: EnsInput, reads: EnsReads | null): Promise
     : states.includes("fail") ? "ens-mismatch"
     : states.every((s) => s === "pass") ? "ens-verified"
     : "ens-unlinked";
-  return { outcome, name: reads.name, checks };
+  return { outcome, name: reads.name, ...(reads.registration ? { registered: true } : {}), checks };
 }
 
 async function checkAccounts(input: EnsInput, reads: EnsReads): Promise<CheckState> {

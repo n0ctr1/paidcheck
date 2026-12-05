@@ -66,6 +66,14 @@ describe("ENS checks I2-I5", () => {
     expect((await checkEns(input, r)).outcome).toBe("ens-unlinked");
   });
 
+  it("a name that is unregistered or expired vouches for nothing, whatever its resolver answers", async () => {
+    const r = await reads();
+    r.registration = { active: false, owner: "0x0000000000000000000000000000000000000000", expiry: 0n };
+    expect(await checkEns(input, r)).toEqual({ outcome: "ens-unlinked", name, registered: false, checks: { I2: "absent", I3: "absent", I4: "absent", I5: "absent" } });
+    r.registration = { active: true, owner: "0x2FE40599728586D9044d5A7388c202e9D7A0905E", expiry: 1827884892n };
+    expect((await checkEns(input, r)).outcome).toBe("ens-verified");
+  });
+
   it("I3: another origin than the name's endpoints contradicts it", async () => {
     const a = await checkEns({ ...input, resourceUrl: "https://impostor.example/x402/weather" }, await reads());
     expect(a.outcome).toBe("ens-mismatch");

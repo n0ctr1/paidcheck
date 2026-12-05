@@ -14,3 +14,4 @@ export * from "./ensip25.js";
 export * from "./ensip28.js";
 export * from "./ensip31.js";
 export * from "./resolve.js";
+export * from "./registry.js";
