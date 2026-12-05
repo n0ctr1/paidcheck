@@ -30,6 +30,7 @@ import type { x402Client } from "@x402/core/client";
 import { bazaarResourceServerExtension, declareDiscoveryExtension } from "@x402/extensions/bazaar";
 import type { PaymentRequirement } from "@paidcheck/binding";
 import { ProbeStore, mountProbe, probePrice, writeProbeLines } from "./probe.js";
+import { idempotency } from "./idempotency.js";
 import { mountPublic } from "./public.js";
 import { FeeBook } from "./fees.js";
 import { Watch } from "./watch.js";
@@ -135,7 +136,7 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
   const sweep = async () => {
     for (const job of await ctx.store.list()) if (ACTIVE.has(job.status)) kick(job.id);
     for (const r of await probes.all()) {
-      if (r.payment.settledTx && (!r.revenueDone || (r.purchase?.tx && !r.costDone))) {
+      if (r.payment.settledTx && (!r.revenueDone || (r.purchase?.tx && !r.costDone) || (r.purchase?.retryTx && !r.hcs[`probe:${r.id}:retry`]?.sequence))) {
         await writeProbeLines(ctx, probes, r).catch((e) => console.error(`probe ${r.id}: ${errorMessage(e)}`));
       }
     }
@@ -355,7 +356,12 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
     const reports = record.reports.map((r, i) => ({ ...r, hcsRef: refs[i] ?? null }));
     c.res = new Response(JSON.stringify({ reports, payment: settle.transaction }), { status: 200, headers: c.res.headers });
   };
-  app.use("/check", checkBookkeeping, paid);
+  // Idempotency-Key before the payment step on every paid route that returns a result: a
+  // retry with the same key gets the first answer and no second 402 (see idempotency.ts).
+  const idem = idempotency();
+  app.use("/check", idem, checkBookkeeping, paid);
+  app.use("/probe", idem);
+  app.use("/fixtures/*", idem);
   if (opts.probeClient) mountProbe(app, ctx, { paid, getCheckCtx, client: opts.probeClient, store: probes, targets: probeTargets });
   if (opts.fixtures) mountFixtures(app, server, opts.fixtures);
   app.post("/check", checkHandler(ctx, getCheckCtx));

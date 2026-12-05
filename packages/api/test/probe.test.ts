@@ -10,8 +10,8 @@ const base = { operator: OP, payTo: SELLER, token: USDC, amount: 1000n };
 
 describe("probe", () => {
   it("prices the service plus 50% plus the check price", () => {
-    expect(probePrice(1000n)).toBe(1500n + 5000n);
-    expect(probePrice(1n)).toBe(2n + 5000n);
+    expect(probePrice(1000n)).toBe(2500n + 5000n);
+    expect(probePrice(1n)).toBe(3n + 5000n);
   });
 
   it("passes P1, P3, P4 for one exact payment to the payee", () => {
@@ -24,7 +24,7 @@ describe("probe", () => {
     expect(evaluatePayment({ ...base, purchase: p, since: [p] })).toMatchObject({ P1: "fail", P4: "fail" });
   });
 
-  it("fails P3 when the replay moved money a second time", () => {
+  it("fails P3 when the retry moved money a second time", () => {
     const p = tx("a", [[OP, -1000], [SELLER, 1000]]);
     const again = tx("b", [[OP, -1000], [SELLER, 1000]]);
     expect(evaluatePayment({ ...base, purchase: p, since: [p, again] }).P3).toBe("fail");

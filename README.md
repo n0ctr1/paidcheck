@@ -214,11 +214,15 @@ Agents can set it up on their own from https://paidcheck.dev/llms.txt.
 | `POST /mint/:id/pay` | quote, x402 | pay and start the mint |
 | `GET /mint/:id`, `POST /mint/:id/resume` | free | job state; nudge the worker after `setAgentWallet` |
 | `POST /mint/:id/delegation` | free | keep the seller's delegation, accepted only if it checks `verified-delegation` |
-| `POST /probe?url=` | service price + 50% + $0.005, x402 | paidcheck checks the seller (I1-I5), buys once only from a bound payee with its own account, replays the paid request and reads the mirror node: P1 exact debit, P2 2xx in time, P3 no second debit, P4 paid to the bound `payTo`; the result goes to HCS, the purchase to the ledger as a cost |
+| `POST /probe?url=` | service price × 2.5 + $0.005, x402 | paidcheck checks the seller (I1-I5), buys once only from a bound payee with its own account, retries the same request with the same `Idempotency-Key` (paying again if the seller asks) and reads the mirror node: P1 exact debit, P2 2xx in time, P3 no second debit on the retry, P4 paid to the bound `payTo`; the result goes to HCS, the purchases to the ledger as costs. The price covers both purchases plus 50% |
 | `GET /agents/:name` | free | the finished mint of a name |
 | `POST /check` | $0.005, x402 | `{ url }`, `{ requirement, resourceUrl }` or `{ paymentRequired }`; returns reports with `hcsRef` |
 | `GET /public/state` | free | agents with watch state, the live demo checks, the ledger summed by type and tag |
 | `GET /health` | free | |
+
+Paid routes (`/check`, `/probe`, the fixtures) accept `Idempotency-Key`: a retry with the same
+key and request gets the first answer, with its `PAYMENT-RESPONSE`, and no new 402, so a buyer
+that lost a response never pays twice. Keys are kept in memory for 24 h.
 
 All x402 payments are USDC on Hedera testnet through the Blocky402 facilitator, paid to
 paidcheck's account `0.0.10398276`.

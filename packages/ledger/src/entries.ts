@@ -76,7 +76,7 @@ export interface CheckEntry {
 
 /**
  * One paid /probe: paidcheck bought from the seller itself and checked what happened after
- * the payment (P1 exact debit, P2 2xx in time, P3 no second debit on replay, P4 paid to the
+ * the payment (P1 exact debit, P2 2xx in time, P3 no second debit on a retry with the same Idempotency-Key, P4 paid to the
  * checked payTo). Each result is pass, fail, or not-read (no data, never counted as pass).
  */
 export interface ProbeEntry {

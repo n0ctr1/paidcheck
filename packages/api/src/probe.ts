@@ -6,7 +6,8 @@
  *
  *   P1  exactly the amount in the 402 left paidcheck's account          (mirror node)
  *   P2  the seller answered 2xx within the timeout                       (HTTP)
- *   P3  replaying the same paid request made no second debit             (mirror node)
+ *   P3  a retry with the same Idempotency-Key, paid afresh if the seller asks,
+ *       made no second debit                                             (mirror node)
  *   P4  the money arrived at the payTo that the pre-payment check bound  (mirror node)
  *
  * It first runs the same pre-payment check as /check (I1-I5) and pays only a bound payee:
@@ -14,8 +15,14 @@
  * "not-run" and nothing is bought. With unbound=allow (the buyer's policy, as in the SDK) an
  * unbound payee is bought from too; a mismatch never is. A result with no data is "not-read", never "pass".
  *
- * Price (CLAUDE.md: "price of the service + 50%"), plus the /check price for the reads and
- * the HCS messages: amount * 1.5 + CHECK_PRICE. The buyer's payment settles before paidcheck
+ * P3 is the retry a real client makes after a lost response: same request, same
+ * Idempotency-Key, and a fresh payment if the seller issues a new 402. Replaying the same signed
+ * payment proves nothing on Hedera (a transaction id settles once), so it is not used. The
+ * method follows Shopper (ETHGlobal Agentic Markets), which tests sellers the same way.
+ *
+ * Price: the service bought up to twice (purchase + retry), plus 50% of its price, plus the
+ * /check price for the reads and the HCS messages: amount * 2.5 + CHECK_PRICE. A seller that
+ * double-charges costs paidcheck the second payment; the price covers it. The buyer's payment settles before paidcheck
  * spends anything; the purchase is booked as a cost line (paidcheck paying for its own input).
  */
 import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
@@ -36,7 +43,7 @@ export const PROBE_NETWORK = "hedera:testnet";
 export const PROBE_MAX_ATOMIC = BigInt(Math.round(Number(process.env.PROBE_MAX_USD ?? "0.10") * 1e6));
 export const PROBE_TIMEOUT_MS = Number(process.env.PROBE_TIMEOUT_SECONDS ?? 30) * 1000;
 
-export const probePrice = (amountAtomic: bigint) => (amountAtomic * 3n + 1n) / 2n + CHECK_PRICE_ATOMIC;
+export const probePrice = (amountAtomic: bigint) => (amountAtomic * 5n + 1n) / 2n + CHECK_PRICE_ATOMIC;
 
 export type ProbeChecks = { P1: ProbeResult; P2: ProbeResult; P3: ProbeResult; P4: ProbeResult };
 
@@ -49,7 +56,7 @@ export interface ProbeRecord {
   requirement: PaymentRequirement;
   payment: { txId?: string; payer?: string; amountAtomic?: string; settledTx?: string; payerConfirmed?: boolean };
   report?: CheckReport;
-  purchase?: { status?: number; ms?: number; tx?: string; error?: string; replayStatus?: number };
+  purchase?: { status?: number; ms?: number; tx?: string; error?: string; retryStatus?: number; retryPaid?: boolean; retryReplayed?: boolean; retryTx?: string };
   checks?: ProbeChecks;
   /** Buy from an unbound payee too (the buyer's policy, as in the SDK); mismatch is never bought. */
   unbound?: "allow";
@@ -82,7 +89,7 @@ export interface MirrorTx { transaction_id: string; result: string; consensus_ti
 /**
  * P1, P3, P4 from mirror node data (pure, tested).
  * - purchase: the settled purchase transaction, or null if the mirror node does not show it.
- * - since: every transaction of paidcheck's account from just before the purchase until after the replay.
+ * - since: every transaction of paidcheck's account from just before the purchase until after the retry.
  */
 export function evaluatePayment(p: {
   operator: string; payTo: string; token: string; amount: bigint; purchase: MirrorTx | null; since: MirrorTx[] | null;
@@ -95,12 +102,17 @@ export function evaluatePayment(p: {
   const P4: ProbeResult = credit === p.amount ? "pass" : "fail";
   let P3: ProbeResult = "not-read";
   if (p.since) {
-    const payments = p.since.filter((t) => t.result === "SUCCESS" && (t.token_transfers ?? []).some(
-      (m) => m.token_id === p.token && m.account === p.operator && m.amount < 0,
-    ) && (t.token_transfers ?? []).some((m) => m.token_id === p.token && m.account === p.payTo && m.amount > 0));
+    const payments = paymentsTo(p.since, p.token, p.operator, p.payTo);
     P3 = payments.length === 1 ? "pass" : payments.length > 1 ? "fail" : "not-read";
   }
   return { P1, P3, P4 };
+}
+
+/** Successful token payments from operator to payTo among `txs`. */
+export function paymentsTo(txs: MirrorTx[], token: string, operator: string, payTo: string): MirrorTx[] {
+  return txs.filter((t) => t.result === "SUCCESS"
+    && (t.token_transfers ?? []).some((m) => m.token_id === token && m.account === operator && m.amount < 0)
+    && (t.token_transfers ?? []).some((m) => m.token_id === token && m.account === payTo && m.amount > 0));
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -127,7 +139,7 @@ export async function probeTarget(url: string, usdc: string): Promise<{ resource
   return { resourceUrl: pr.resourceUrl, requirement };
 }
 
-/** Buys once, replays once, reads the mirror node. Mutates and saves the record. */
+/** Buys once, retries once with the same Idempotency-Key, reads the mirror node. Mutates and saves the record. */
 export async function runProbe(ctx: MinterContext, cctx: CheckContext, client: x402Client, store: ProbeStore, r: ProbeRecord) {
   const mirror = ctx.mirrorUrl.replace(/\/$/, "");
   const req = r.requirement;
@@ -140,14 +152,15 @@ export async function runProbe(ctx: MinterContext, cctx: CheckContext, client: x
     return;
   }
 
-  // Keep the signed payment header so the same paid request can be replayed (P3).
-  let paidHeader: string | null = null;
-  const recording = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  // Count payment signatures: the retry (P3) tells whether the seller asked for a new payment.
+  let signed = 0;
+  const counting = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const rq = new Request(input, init);
-    paidHeader = rq.headers.get("payment-signature") ?? rq.headers.get("x-payment") ?? paidHeader;
+    if (rq.headers.get("payment-signature") ?? rq.headers.get("x-payment")) signed++;
     return fetch(rq);
   }) as typeof fetch;
-  const pay = wrapFetchWithPayment(recording, client);
+  const pay = wrapFetchWithPayment(counting, client);
+  const idemKey = `paidcheck-probe-${r.id}`;
 
   const fromSec = Math.floor(Date.now() / 1000) - 5;
   const t0 = Date.now();
@@ -155,7 +168,7 @@ export async function runProbe(ctx: MinterContext, cctx: CheckContext, client: x
   r.purchase = {};
   if (r.report.tier === "unbound") r.notes = ["payee unbound: bought on request (unbound=allow); P4 checks the payTo of the 402, which no identity vouches for"];
   try {
-    const res = await pay(r.url ?? r.resourceUrl, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
+    const res = await pay(r.url ?? r.resourceUrl, { headers: { "Idempotency-Key": idemKey }, signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
     r.purchase.status = res.status;
     r.purchase.ms = Date.now() - t0;
     const h = res.headers.get("PAYMENT-RESPONSE") ?? res.headers.get("X-PAYMENT-RESPONSE");
@@ -169,13 +182,22 @@ export async function runProbe(ctx: MinterContext, cctx: CheckContext, client: x
   }
   await store.save(r);
 
-  // P3: the same signed payment again must not move money a second time.
-  if (paidHeader) {
-    const again = await fetch(r.url ?? r.resourceUrl, {
-      headers: { "PAYMENT-SIGNATURE": paidHeader }, signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
-    }).catch(() => null);
-    r.purchase.replayStatus = again?.status;
-    await again?.arrayBuffer().catch(() => undefined);
+  // P3: the retry a client makes after a lost response. Same request, same key; a new 402 is
+  // paid, so a seller that charges twice shows a second debit on the mirror node.
+  if (r.purchase.tx) {
+    const before = signed;
+    try {
+      const again = await pay(r.url ?? r.resourceUrl, { headers: { "Idempotency-Key": idemKey }, signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
+      r.purchase.retryStatus = again.status;
+      r.purchase.retryPaid = signed > before;
+      r.purchase.retryReplayed = again.headers.get("Idempotent-Replayed") === "true";
+      await again.arrayBuffer().catch(() => undefined);
+    } catch (e) {
+      r.purchase.retryPaid = signed > before;
+      r.notes = [...(r.notes ?? []), `retry failed: ${errorMessage(e).slice(0, 200)}`];
+    }
+    if (r.purchase.retryPaid) r.notes = [...(r.notes ?? []), "the retry with the same Idempotency-Key was asked to pay again"];
+    await store.save(r);
   }
 
   // The mirror node lags consensus by a few seconds.
@@ -191,6 +213,12 @@ export async function runProbe(ctx: MinterContext, cctx: CheckContext, client: x
     P2,
     ...evaluatePayment({ operator: ctx.operatorAccountId, payTo: req.payTo, token: ctx.usdcTokenId, amount: BigInt(req.amount ?? 0), purchase, since }),
   };
+  // A retry that was charged is a second purchase: keep its transaction for the ledger.
+  if (since && r.purchase.tx) {
+    const first = mirrorTxId(r.purchase.tx);
+    const extra = paymentsTo(since, ctx.usdcTokenId, ctx.operatorAccountId, req.payTo).filter((t) => t.transaction_id !== first);
+    if (extra[0]) r.purchase.retryTx = extra[0].transaction_id.replace(/^(\d+\.\d+\.\d+)-(\d+)-(\d+)$/, "$1@$2.$3");
+  }
   if (!r.purchase.tx) r.notes = [...(r.notes ?? []), "no settlement reported by the seller"];
   await store.save(r);
 }
@@ -252,6 +280,16 @@ async function writeProbeLinesOnce(ctx: MinterContext, store: ProbeStore, r: Pro
     await submitOnce(ctx.hcs, ctx.topics.ledger, line, r.hcs[line.k], save(line.k));
     r.costDone = true;
     await store.save(r);
+  }
+  // The retry charged a second time (P3 fail): that payment is a cost too.
+  if (r.purchase?.retryTx && !r.hcs[`probe:${r.id}:retry`]?.sequence) {
+    const amount = formatUnits(BigInt(r.requirement.amount ?? 0), 6);
+    const tag = ctx.fixturePayers.has(r.requirement.payTo) ? "fixture" : "operational";
+    const line: LedgerEntry = {
+      v: 1, k: `probe:${r.id}:retry`, t: "cost", tag, item: "probe.retry",
+      amt: amount, unit: "USDC", usd: amount, ref: r.purchase.retryTx, from: r.requirement.payTo,
+    };
+    await submitOnce(ctx.hcs, ctx.topics.ledger, line, r.hcs[line.k], save(line.k));
   }
 }
 
