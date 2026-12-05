@@ -99,7 +99,7 @@ if (/^0x0+$/.test(resolver)) throw new Error(`${name} has no resolver`);
 const want = expectedRecords(input, agentId, usdc);
 const proofKey = Object.keys(want.data).find((k) => k.startsWith(`accounts[${HEDERA_TESTNET_CHAIN_ID}][`))!;
 
-const todo: ExpectedRecords = { texts: {}, data: {} };
+const todo: ExpectedRecords = { texts: {}, data: {}, addrs: {} };
 for (const [k, v] of Object.entries(want.texts)) {
   if ((await resolveText(sep.publicClient, name, k)) === v) console.log(`  skip ${k}`);
   else todo.texts[k] = v;
