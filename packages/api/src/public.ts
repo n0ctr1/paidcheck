@@ -48,6 +48,7 @@ const usd = (n: number) => n.toFixed(6);
 export async function readBook(mirrorUrl: string, topic: string, keep = 40): Promise<Book> {
   const base = mirrorUrl.replace(/\/$/, "");
   const lines: BookLine[] = [];
+  const seen = new Set<string>();
   let url: string | null = `${base}/api/v1/topics/${topic}/messages?order=asc&limit=100`;
   for (let page = 0; url && page < 50; page++) {
     const res = await fetch(url);
@@ -58,6 +59,10 @@ export async function readBook(mirrorUrl: string, topic: string, keep = 40): Pro
       try { e = JSON.parse(Buffer.from(m.message, "base64").toString("utf8")); } catch { continue; }
       if (!("tag" in e)) continue;
       const l = e as LedgerEntry;
+      // Every line carries an idempotency key; a key seen twice is one line written twice
+      // (an HCS message cannot be deleted), so only the first copy counts.
+      if (seen.has(l.k)) continue;
+      seen.add(l.k);
       lines.push({
         seq: String(m.sequence_number), at: new Date(Number(m.consensus_timestamp.split(".")[0]) * 1000).toISOString(),
         t: l.t, tag: l.tag, item: l.item, amt: l.amt, unit: l.unit, usd: l.usd, ref: l.ref, from: l.from,

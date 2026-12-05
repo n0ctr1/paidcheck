@@ -197,7 +197,24 @@ export function probeEntry(r: ProbeRecord, k: string): ProbeEntry {
 }
 
 /** Revenue (the buyer's payment) and cost (paidcheck's purchase) lines; retried by the sweep. */
+const writing = new Set<string>();
+
+/**
+ * Revenue and cost lines of one probe, never twice at once: the request path and the sweep
+ * can both get here, each with its own copy of the record.
+ */
 export async function writeProbeLines(ctx: MinterContext, store: ProbeStore, r: ProbeRecord) {
+  if (writing.has(r.id)) return;
+  writing.add(r.id);
+  try {
+    const fresh = (await store.all()).find((x) => x.id === r.id) ?? r;
+    await writeProbeLinesOnce(ctx, store, fresh);
+  } finally {
+    writing.delete(r.id);
+  }
+}
+
+async function writeProbeLinesOnce(ctx: MinterContext, store: ProbeStore, r: ProbeRecord) {
   const save = (k: string) => async (i: SubmitIntent) => { r.hcs[k] = i; await store.save(r); };
   if (!r.revenueDone && r.payment.settledTx) {
     if (!r.payment.payerConfirmed) {

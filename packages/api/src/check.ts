@@ -139,7 +139,21 @@ export function checkHandler(ctx: MinterContext, getCtx: () => CheckContext) {
 }
 
 /** Revenue line once the mirror node shows the payment; retried by the sweep until written. */
+const writingRevenue = new Set<string>();
+
+/** One writer per check: the request path and the sweep each hold their own copy of the record. */
 export async function writeCheckRevenue(ctx: MinterContext, store: CheckStore, r: CheckRecord) {
+  if (writingRevenue.has(r.id)) return;
+  writingRevenue.add(r.id);
+  try {
+    const fresh = (await store.all()).find((x) => x.id === r.id) ?? r;
+    await writeCheckRevenueOnce(ctx, store, fresh);
+  } finally {
+    writingRevenue.delete(r.id);
+  }
+}
+
+async function writeCheckRevenueOnce(ctx: MinterContext, store: CheckStore, r: CheckRecord) {
   if (r.revenueDone) return;
   if (!r.payment.payerConfirmed) {
     const seen = await ctx.payout.incoming(r.payment.settledTx ?? r.payment.txId);

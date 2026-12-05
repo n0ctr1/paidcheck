@@ -26,6 +26,14 @@ describe("readBook", () => {
     expect(b.usd).toMatchObject({ revenueReal: "0.700000", revenueFixture: "0.600000", costs: "0.050000", seed: "20.000000", netReal: "0.650000" });
     expect(b.lines.map((l) => l.seq)).toEqual(["4", "3", "2", "1"]);
   });
+
+  it("counts a line written twice under the same key once", async () => {
+    const line = { v: 1, k: "probe:x:revenue", t: "revenue", tag: "fixture", item: "probe", amt: "0.0065", unit: "USDC", usd: "0.0065" };
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ messages: [msg(1, line), msg(2, line)], links: { next: null } })));
+    const b = await readBook("https://mirror.example", "0.0.1");
+    expect(b.usd.revenueFixture).toBe("0.006500");
+    expect(b.lines.map((l) => l.seq)).toEqual(["1"]);
+  });
 });
 
 describe("cached", () => {
