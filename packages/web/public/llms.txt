@@ -11,7 +11,15 @@ Tiers and what to do with them:
 
 ## Connect the MCP server (for agents)
 
-The server runs locally over stdio, so your Hedera key never leaves your machine. Steps an agent can run on its own:
+Hosted, no install (free tools; it holds no key, so `check_payee` there tells you how to pay `/check` yourself): Streamable HTTP at `https://api.paidcheck.dev/mcp`.
+
+```json
+{ "mcpServers": { "paidcheck": { "type": "http", "url": "https://api.paidcheck.dev/mcp" } } }
+```
+
+With Claude Code: `claude mcp add --transport http paidcheck https://api.paidcheck.dev/mcp`
+
+Local, with a payer (`check_payee` pays `/check` for you). The server runs over stdio, so your Hedera key never leaves your machine. Steps an agent can run on its own:
 
 1. Clone and install (Node.js 20 or later):
 
@@ -53,6 +61,7 @@ Tools:
 
 - `check_payee`: paid. Input `{ "url": "<x402 resource>" }` (paidcheck fetches its 402 answer), or `{ "requirement": <one accepts entry>, "resourceUrl": "<resource.url>" }`. Output: the payment made for the check and, for each accepts entry, `decision.pay` (true only for `bound`, or `unbound` when allowed) and the full report (`tier`, `outcomes`, `identity`, `readAt` blocks, `hcsRef`). Call it before every payment to a seller and pay only when `decision.pay` is true.
 - `list_agents`: free. Agents with a paidcheck identity: ENS name, ERC-8004 id, Hedera `payTo`, endpoint, whether watch currently finds them bound.
+- `get_agent`: free. Input `{ "name": "weather.paidcheck.eth" }` (or just the label). One agent's finished identity: records, ERC-8004 id, payee, the transactions that created it.
 
 Try it: `https://api.paidcheck.dev/fixtures/weather` is an honest test seller (`bound`) and `https://api.paidcheck.dev/fixtures/impostor/weather` returns the same identity with a rewritten `payTo` (`mismatch`). Both are fixtures, not real services.
 

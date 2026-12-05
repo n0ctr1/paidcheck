@@ -191,8 +191,13 @@ await pay("https://seller.example/x402"); // mismatch, not-read: never signed
 `scripts/demo-buyer.ts` is the full example (pays the honest fixture, refuses the impostor).
 
 **MCP** (`packages/mcp`): tools `check_payee` (paid `/check` from your account; returns the
-reports and whether to pay) and `list_agents` (free).
+reports and whether to pay), `list_agents` and `get_agent` (free).
 Agents can set it up on their own from https://paidcheck.dev/llms.txt.
+
+Hosted, no install: `https://api.paidcheck.dev/mcp` (Streamable HTTP, stateless, free tools;
+it holds no payer key, so its `check_payee` says how to pay `/check` over x402). The same URL
+is the `agent-endpoint[mcp]` record of `paidcheck.eth` (ENSIP-26), so an agent that resolves
+the name finds the server. Local, with a payer:
 
 ```json
 {
@@ -218,6 +223,7 @@ Agents can set it up on their own from https://paidcheck.dev/llms.txt.
 | `GET /agents/:name` | free | the finished mint of a name |
 | `POST /check` | $0.005, x402 | `{ url }`, `{ requirement, resourceUrl }` or `{ paymentRequired }`; returns reports with `hcsRef` |
 | `GET /public/state` | free | agents with watch state, the live demo checks, the ledger summed by type and tag |
+| `POST /mcp` | free | MCP over Streamable HTTP (stateless): `list_agents`, `get_agent`, `check_payee` (how to pay) |
 | `GET /health` | free | |
 
 Paid routes (`/check`, `/probe`, the fixtures) accept `Idempotency-Key`: a retry with the same
@@ -259,7 +265,7 @@ TypeScript monorepo, npm workspaces, Hono.
 | `minter` | the mint job: ERC-8004 on Hedera, subname + resolver + records on Sepolia, verdict, refunds; write-ahead transactions, resumable |
 | `bindkit` | seller CLI (`mint`, `delegate`) |
 | `sdk` | `withPaidcheck` guard for x402 clients |
-| `mcp` | MCP server: `check_payee`, `list_agents` |
+| `mcp` | MCP server: `check_payee`, `list_agents`, `get_agent`; stdio locally, Streamable HTTP at `/mcp` |
 | `fixtures` | the honest and impostor demo services |
 | `web` | https://paidcheck.dev, static, reads `/public/state` |
 | `ledger`, `economy` | HCS lines written once per key (reconcile before retry), prices, quotes |

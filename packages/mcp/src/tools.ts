@@ -5,8 +5,11 @@
  *   (ERC-8478 + Hedera profile + ENSIP-25/26/28/31). Paid /check, from the buyer's own Hedera
  *   account; the answer carries the tier recomputed locally and whether to pay.
  * - list_agents: the agents under paidcheck.eth with their watch state (free).
+ * - get_agent: one agent's finished identity: ENS records, ERC-8004 id, payee (free).
  *
  * The buyer's key stays in this process: the server signs the x402 payment for /check.
+ * The remote server (https://api.paidcheck.dev/mcp) holds no buyer key, so there check_payee
+ * explains how to pay /check over x402 instead of paying itself.
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
@@ -19,6 +22,8 @@ export interface ToolOptions {
   /** Plain fetch for the free endpoints. */
   fetch?: typeof fetch;
   unbound?: "deny" | "allow";
+  /** Remote (hosted) server: no payer, check_payee answers with how to pay /check. */
+  remote?: boolean;
 }
 
 const text = (v: unknown, isError = false) => ({ content: [{ type: "text" as const, text: typeof v === "string" ? v : JSON.stringify(v, null, 2) }], isError });
@@ -43,6 +48,13 @@ export function createServer(o: ToolOptions): McpServer {
     },
     annotations: { readOnlyHint: false, openWorldHint: true },
   }, async ({ url, resourceUrl, requirement }) => {
+    if (o.remote) {
+      return text({
+        paid: true,
+        how: `This hosted server holds no payer key. POST ${DEFAULT_API}/check with body ${JSON.stringify(requirement ? { requirement, resourceUrl } : { url })} and pay its 402 (x402, USDC on hedera:testnet) from your own account, or run the local MCP server, which pays for you: ${DEFAULT_API.replace("api.", "")}/llms.txt`,
+        tiers: { bound: "pay", mismatch: "never pay", unbound: "your owner's policy (default: do not pay)", "not-read": "never counts as checked" },
+      });
+    }
     if (!o.checkFetch) return text("check_payee needs a payer: set PAIDCHECK_PAYER_ACCOUNT_ID and PAIDCHECK_PAYER_PRIVATE_KEY (Hedera ECDSA, testnet USDC).", true);
     const body = requirement ? { requirement, resourceUrl } : url ? { url } : null;
     if (!body || (requirement && !resourceUrl)) return text("give url, or requirement with resourceUrl", true);
@@ -67,6 +79,20 @@ export function createServer(o: ToolOptions): McpServer {
     return text((Array.isArray(s.agents) ? s.agents : []).map((a) => ({
       name: a.name, agentId: a.agentId, payTo: a.seller, endpoint: a.endpoint, fixture: a.fixture, watch: a.watch?.state ?? null,
     })));
+  });
+
+  server.registerTool("get_agent", {
+    title: "One agent's paidcheck identity",
+    description: "The finished identity of an agent under paidcheck.eth: ENS name and records, ERC-8004 agent id on Hedera testnet, "
+      + "Hedera payee account, endpoint and the transactions that created it. Free.",
+    inputSchema: { name: z.string().describe("ENS name, e.g. weather.paidcheck.eth, or just the label") },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+  }, async ({ name }) => {
+    const full = name.includes(".") ? name : `${name}.paidcheck.eth`;
+    const res = await plain(`${api}/agents/${encodeURIComponent(full)}`);
+    if (res.status === 404) return text(`no paidcheck identity named ${full}`, true);
+    if (!res.ok) return text(`paidcheck answered ${res.status}`, true);
+    return text(await res.json());
   });
 
   return server;

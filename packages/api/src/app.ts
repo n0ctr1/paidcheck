@@ -31,6 +31,8 @@ import { bazaarResourceServerExtension, declareDiscoveryExtension } from "@x402/
 import type { PaymentRequirement } from "@paidcheck/binding";
 import { ProbeStore, mountProbe, probePrice, writeProbeLines } from "./probe.js";
 import { idempotency } from "./idempotency.js";
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { createServer as createMcpServer } from "@paidcheck/mcp";
 import { mountPublic } from "./public.js";
 import { FeeBook } from "./fees.js";
 import { Watch } from "./watch.js";
@@ -367,6 +369,24 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
   app.post("/check", checkHandler(ctx, getCheckCtx));
 
   /** Free: the finished mint of a name (for sellers renewing their delegation). */
+  /**
+   * Remote MCP over Streamable HTTP, stateless (a server and transport per request, as the
+   * MCP SDK advises without sessions). Free tools only; it reads this app in-process.
+   */
+  app.all("/mcp", async (c) => {
+    const server = createMcpServer({
+      remote: true, api: "http://in-process",
+      fetch: ((input: RequestInfo | URL, init?: RequestInit) => app.request(new URL(String(input)).pathname, init)) as typeof fetch,
+    });
+    const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+    await server.connect(transport);
+    try {
+      return await transport.handleRequest(c.req.raw);
+    } finally {
+      void server.close();
+    }
+  });
+
   app.get("/agents/:name", async (c) => {
     const job = (await ctx.store.list()).find((j) => j.name === c.req.param("name") && j.status === "done");
     return job ? c.json(publicJob(job)) : c.json({ error: "no finished mint of that name" }, 404);

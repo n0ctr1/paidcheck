@@ -17,9 +17,9 @@ const report = (outcomes: object) => ({
 });
 
 describe("paidcheck MCP", () => {
-  it("lists both tools", async () => {
+  it("lists the tools", async () => {
     const c = await connect({});
-    expect((await c.listTools()).tools.map((t) => t.name).sort()).toEqual(["check_payee", "list_agents"]);
+    expect((await c.listTools()).tools.map((t) => t.name).sort()).toEqual(["check_payee", "get_agent", "list_agents"]);
   });
 
   it("check_payee pays /check and returns the locally recomputed decision", async () => {
