@@ -9,8 +9,7 @@ import { x402Client } from "@x402/core/client";
 import { createClientHederaSigner } from "@x402/hedera";
 import { ExactHederaScheme } from "@x402/hedera/exact/client";
 import { parseEcdsaKey } from "./context.js";
-import { PROBE_MAX_ATOMIC } from "./probe.js";
-import { formatUnits } from "@paidcheck/ledger";
+import { probePolicy } from "./probe.js";
 
 const ctx = await loadMinterContext();
 const facilitator = new HTTPFacilitatorClient({ url: process.env.X402_FACILITATOR_URL?.trim() || "https://api.testnet.blocky402.com" });
@@ -40,7 +39,10 @@ const probeClient = x402Client.fromConfig({
   schemes: [{ network: "hedera:testnet", client: new ExactHederaScheme(createClientHederaSigner(
     ctx.operatorAccountId, PrivateKey.fromStringECDSA(parseEcdsaKey(process.env.HEDERA_PRIVATE_KEY!).slice(2)), { network: "hedera:testnet" },
   )) }],
-  spendControls: { maxAmountPerPayment: `$${formatUnits(PROBE_MAX_ATOMIC, 6)}` },
+  // Caps per asset in probePolicy (USDC and HBAR); the stock spend controls take USD on default
+  // assets only and would refuse HBAR.
+  spendControls: false,
+  policies: [probePolicy(ctx.usdcTokenId) as never],
 });
 const { app, sweep, watch } = createApp(ctx, { facilitator, fixtures, publicBaseUrl, self, probeClient, boardScan: process.env.BOARD_SCAN !== "off", quotesPerMinute: Number(process.env.QUOTE_RATE_PER_MIN ?? 10) });
 // Resume unfinished jobs now, then keep checking (waiting jobs need the seller's setAgentWallet).

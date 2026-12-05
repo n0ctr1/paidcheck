@@ -30,13 +30,14 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { Context, MiddlewareHandler } from "hono";
 import type { x402Client } from "@x402/core/client";
-import { decodePaymentResponseHeader } from "@x402/core/http";
+import { decodePaymentResponseHeader, decodePaymentSignatureHeader } from "@x402/core/http";
 import { wrapFetchWithPayment } from "@x402/fetch";
 import { formatUnits, submitOnce, toUsd, type LedgerEntry, type ProbeEntry, type ProbeResult, type SubmitIntent } from "@paidcheck/ledger";
 import { currentPrices, errorMessage, mirrorTxId, paymentTag, type MinterContext } from "@paidcheck/minter";
 import { checkRequirement, fetchPaymentRequired, type CheckContext, type CheckReport } from "@paidcheck/readers";
 import type { PaymentRequirement } from "@paidcheck/binding";
 import { CHECK_PRICE_ATOMIC } from "./check.js";
+import { hbarRate, usdAtomicOfTinybar, valueOf } from "./pricing.js";
 
 export const PROBE_NETWORK = "hedera:testnet";
 /** The most paidcheck will spend on one purchase (default $0.10). */
@@ -45,6 +46,25 @@ export const PROBE_TIMEOUT_MS = Number(process.env.PROBE_TIMEOUT_SECONDS ?? 30) 
 
 export const PROBE_RETRY_DELAY_MS = 5_000;
 
+/** Most HBAR one probe purchase may cost (the client cap; probeTarget checks the USD value first). */
+export const PROBE_MAX_TINYBAR = BigInt(Math.round(Number(process.env.PROBE_MAX_HBAR ?? "2.5") * 1e8));
+
+/**
+ * Payment policy of paidcheck's buying client: the same choice as probeTarget (USDC on Hedera
+ * testnet, else HBAR), each under its cap, so the asset paid is the asset checked by P1-P4.
+ */
+export function probePolicy(usdc: string) {
+  return (_v: number, reqs: { network: string; asset: string; amount: string }[]) => {
+    const under = (r: { asset: string; amount: string }, cap: bigint) => BigInt(r.amount) <= cap;
+    const u = reqs.filter((r) => r.network === PROBE_NETWORK && r.asset === usdc && under(r, PROBE_MAX_ATOMIC));
+    if (u.length) return u;
+    return reqs.filter((r) => r.network === PROBE_NETWORK && r.asset === HBAR && under(r, PROBE_MAX_TINYBAR));
+  };
+}
+
+export interface ProbeTarget { at: number; resourceUrl: string; requirement: PaymentRequirement; usdAtomic: bigint }
+
+/** Price of a probe in micro-USD, from the seller's price in micro-USD. */
 export const probePrice = (amountAtomic: bigint) => (amountAtomic * 5n + 1n) / 2n + CHECK_PRICE_ATOMIC;
 
 export type ProbeChecks = { P1: ProbeResult; P2: ProbeResult; P3: ProbeResult; P4: ProbeResult };
@@ -56,7 +76,8 @@ export interface ProbeRecord {
   /** The URL the buyer asked to probe; bought as given (resource.url may drop the query). */
   url?: string;
   requirement: PaymentRequirement;
-  payment: { txId?: string; payer?: string; amountAtomic?: string; settledTx?: string; payerConfirmed?: boolean };
+  /** asset: the one the buyer paid paidcheck in, USDC when absent. */
+  payment: { txId?: string; payer?: string; amountAtomic?: string; asset?: string; settledTx?: string; payerConfirmed?: boolean };
   report?: CheckReport;
   purchase?: { status?: number; ms?: number; tx?: string; error?: string; retryStatus?: number; retryPaid?: boolean; retryReplayed?: boolean; retryTx?: string };
   checks?: ProbeChecks;
@@ -145,13 +166,19 @@ async function mirrorSince(mirror: string, account: string, fromSec: number): Pr
   return ((await res.json()) as { transactions: MirrorTx[] }).transactions;
 }
 
-/** The Hedera USDC entry of a seller's 402 answer that paidcheck can buy, or why not. */
-export async function probeTarget(url: string, usdc: string): Promise<{ resourceUrl: string; requirement: PaymentRequirement }> {
+/**
+ * The Hedera entry of a seller's 402 answer that paidcheck can buy (USDC first, else HBAR), its
+ * value in micro-USD, or why not.
+ */
+export async function probeTarget(url: string, usdc: string, rate: () => Promise<import("@paidcheck/ledger").PriceRef>): Promise<{ resourceUrl: string; requirement: PaymentRequirement; usdAtomic: bigint }> {
   const pr = await fetchPaymentRequired(url);
-  const requirement = pr.accepts.find((a) => a.network === PROBE_NETWORK && a.asset === usdc);
-  if (!requirement?.amount) throw new Error(`the seller does not accept USDC (${usdc}) on ${PROBE_NETWORK}`);
-  if (BigInt(requirement.amount ?? 0) > PROBE_MAX_ATOMIC) throw new Error(`the seller asks ${formatUnits(BigInt(requirement.amount ?? 0), 6)} USDC, over the probe limit of ${formatUnits(PROBE_MAX_ATOMIC, 6)}`);
-  return { resourceUrl: pr.resourceUrl, requirement };
+  const ours = (asset: string) => pr.accepts.find((a) => a.network === PROBE_NETWORK && a.asset === asset && a.amount);
+  const requirement = ours(usdc) ?? ours(HBAR);
+  if (!requirement) throw new Error(`the seller accepts neither USDC (${usdc}) nor HBAR on ${PROBE_NETWORK}`);
+  const amount = BigInt(requirement.amount ?? 0);
+  const usdAtomic = requirement.asset === HBAR ? usdAtomicOfTinybar(amount, await rate()) : amount;
+  if (usdAtomic > PROBE_MAX_ATOMIC) throw new Error(`the seller asks $${formatUnits(usdAtomic, 6)}, over the probe limit of $${formatUnits(PROBE_MAX_ATOMIC, 6)}`);
+  return { resourceUrl: pr.resourceUrl, requirement, usdAtomic };
 }
 
 const requestInit = (r: ProbeRecord, idemKey: string): RequestInit => ({
@@ -293,17 +320,17 @@ async function writeProbeLinesOnce(ctx: MinterContext, store: ProbeStore, r: Pro
   const save = (k: string) => async (i: SubmitIntent) => { r.hcs[k] = i; await store.save(r); };
   if (!r.revenueDone && r.payment.settledTx) {
     if (!r.payment.payerConfirmed) {
-      const seen = await ctx.payout.incoming(r.payment.settledTx);
+      const seen = await ctx.payout.incoming(r.payment.settledTx, r.payment.asset);
       if (!seen) throw new Error(`probe payment ${r.payment.settledTx} not visible yet`);
       r.payment.payer = seen.payer;
       r.payment.amountAtomic = seen.amountAtomic.toString();
       r.payment.payerConfirmed = true;
       await store.save(r);
     }
-    const amount = formatUnits(BigInt(r.payment.amountAtomic!), 6);
     const line: LedgerEntry = {
       v: 1, k: `probe:${r.id}:revenue`, t: "revenue", tag: paymentTag(ctx, r.payment.payer!), item: "probe",
-      amt: amount, unit: "USDC", usd: amount, ref: r.payment.settledTx, from: r.payment.payer,
+      ...(await valueOf(ctx, r.payment.asset ?? ctx.usdcTokenId, BigInt(r.payment.amountAtomic!))),
+      ref: r.payment.settledTx, from: r.payment.payer,
     };
     await submitOnce(ctx.hcs, ctx.topics.ledger, line, r.hcs[line.k], save(line.k));
     r.revenueDone = true;
@@ -359,7 +386,7 @@ export async function probeUrlOf(c: Context): Promise<string | undefined> {
  */
 export function mountProbe(app: import("hono").Hono, ctx: MinterContext, opts: {
   paid: MiddlewareHandler; getCheckCtx: () => CheckContext; client: x402Client; store: ProbeStore;
-  targets: Map<string, { at: number; resourceUrl: string; requirement: PaymentRequirement }>;
+  targets: Map<string, ProbeTarget>;
 }) {
   /** Before payment: read the seller's 402, so the price is known and bad targets cost nothing. */
   const target: MiddlewareHandler = async (c, next) => {
@@ -369,7 +396,7 @@ export function mountProbe(app: import("hono").Hono, ctx: MinterContext, opts: {
     c.set("probeUrl" as never, url as never);
     if (!hit || Date.now() - hit.at > 120_000) {
       try {
-        opts.targets.set(url, { at: Date.now(), ...(await probeTarget(url, ctx.usdcTokenId)) });
+        opts.targets.set(url, { at: Date.now(), ...(await probeTarget(url, ctx.usdcTokenId, () => hbarRate(ctx))) });
       } catch (e) {
         return c.json({ error: errorMessage(e) }, 400);
       }
@@ -384,6 +411,8 @@ export function mountProbe(app: import("hono").Hono, ctx: MinterContext, opts: {
     const settle = header ? decodePaymentResponseHeader(header) : null;
     if (!r || c.res.status >= 300 || !settle?.success) return;
     r.payment.settledTx = settle.transaction;
+    const sig = c.req.header("payment-signature") ?? c.req.header("x-payment");
+    r.payment.asset = (sig ? decodePaymentSignatureHeader(sig).accepted.asset : undefined) ?? ctx.usdcTokenId;
     await opts.store.save(r);
     try {
       await runProbe(ctx, opts.getCheckCtx(), opts.client, opts.store, r);

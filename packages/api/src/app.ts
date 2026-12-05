@@ -1,7 +1,7 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { Transaction } from "@hiero-ledger/sdk";
 import { x402ResourceServer } from "@x402/core/server";
-import { decodePaymentResponseHeader, decodePaymentSignatureHeader, type FacilitatorClient } from "@x402/core/http";
+import { decodePaymentResponseHeader, decodePaymentSignatureHeader, type FacilitatorClient, type HTTPRequestContext, type PaymentOption } from "@x402/core/http";
 import { paymentMiddleware } from "@x402/hono";
 import { ExactHederaScheme } from "@x402/hedera/exact/server";
 import {
@@ -20,6 +20,7 @@ import {
   type MintInput,
   type MintJob,
   type MinterContext,
+  HBAR_ASSET,
 } from "@paidcheck/minter";
 import { checkRequirement, type CheckContext } from "@paidcheck/readers";
 import { ERC8004_TESTNET } from "@paidcheck/erc8004";
@@ -29,7 +30,8 @@ import { mountFixtures, type FixtureConfig } from "@paidcheck/fixtures";
 import type { x402Client } from "@x402/core/client";
 import { bazaarResourceServerExtension, declareDiscoveryExtension } from "@x402/extensions/bazaar";
 import type { PaymentRequirement } from "@paidcheck/binding";
-import { ProbeStore, mountProbe, probePrice, writeProbeLines } from "./probe.js";
+import { ProbeStore, mountProbe, probePrice, writeProbeLines, type ProbeTarget } from "./probe.js";
+import { hbarRate, tinybarFor } from "./pricing.js";
 import { idempotency } from "./idempotency.js";
 import { mountBoard } from "./board.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
@@ -128,7 +130,7 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
   const getCheckCtx = () => (checkCtx ??= opts.checkCtx ?? checkContextFrom(ctx));
   const watch = new Watch(ctx, getCheckCtx, opts.watchDir ?? process.env.WATCH_DIR?.trim() ?? "data/watch");
   const probes = new ProbeStore(opts.probesDir ?? process.env.PROBES_DIR?.trim() ?? "data/probes");
-  const probeTargets = new Map<string, { at: number; resourceUrl: string; requirement: PaymentRequirement }>();
+  const probeTargets = new Map<string, ProbeTarget>();
   const jobIntents = async () => (await ctx.store.list()).flatMap((j) => Object.values(j.hcs));
   const fees = new FeeBook(opts.feesFile ?? process.env.HCS_FEES_FILE?.trim() ?? "data/hcs-fees.json", ctx, {
     messages: async () => [
@@ -279,6 +281,17 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
     ...(opts.self ? { erc8004: { registry: `eip155:${HEDERA_TESTNET_CHAIN_ID}:${ERC8004_TESTNET.identityRegistry}`, agentId: opts.self.agentId } } : {}),
     idempotency: { supported: true, header: "Idempotency-Key" },
   };
+  /** One price in micro-USD, offered in USDC and in HBAR (pricing.ts). */
+  const both = (o: { maxTimeoutSeconds: number; usdAtomic: (rc: HTTPRequestContext) => Promise<bigint> }): PaymentOption[] => [
+    {
+      scheme: "exact", network: NETWORK, payTo: ctx.operatorAccountId, maxTimeoutSeconds: o.maxTimeoutSeconds, extra: ownExtra,
+      price: async (rc: HTTPRequestContext) => ({ amount: (await o.usdAtomic(rc)).toString(), asset: ctx.usdcTokenId }),
+    },
+    {
+      scheme: "exact", network: NETWORK, payTo: ctx.operatorAccountId, maxTimeoutSeconds: o.maxTimeoutSeconds, extra: ownExtra,
+      price: async (rc: HTTPRequestContext) => ({ amount: tinybarFor(await o.usdAtomic(rc), await hbarRate(ctx)).toString(), asset: HBAR_ASSET }),
+    },
+  ];
   const paid = paymentMiddleware(
     {
       "POST /mint/:id/pay": {
@@ -297,14 +310,9 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
         mimeType: "application/json",
       },
       "POST /check": {
-        accepts: {
-          scheme: "exact",
-          network: NETWORK,
-          payTo: ctx.operatorAccountId,
-          maxTimeoutSeconds: 60,
-          price: { amount: CHECK_PRICE_ATOMIC.toString(), asset: ctx.usdcTokenId },
-          extra: ownExtra,
-        },
+        // USDC first (existing clients pick the first entry they can pay), then the same price
+        // in HBAR at the network exchange rate: most x402 agents on Hedera testnet hold HBAR.
+        accepts: both({ maxTimeoutSeconds: 60, usdAtomic: async () => CHECK_PRICE_ATOMIC }),
         resource: `${base}/check`,
         description: "paidcheck /check: is this x402 payTo the agent's? ERC-8478 + ENS + Hedera profile",
         mimeType: "application/json",
@@ -325,20 +333,16 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
         }),
       },
       "POST /probe": {
-        accepts: {
-          scheme: "exact",
-          network: NETWORK,
-          payTo: ctx.operatorAccountId,
+        accepts: both({
           maxTimeoutSeconds: 120,
-          price: async (rc) => {
+          usdAtomic: async (rc) => {
             const fromBody = (await rc.adapter.getBody?.()) as { url?: unknown } | undefined;
             const url = rc.adapter.getQueryParam?.("url") ?? fromBody?.url;
             const t = typeof url === "string" ? probeTargets.get(url) : undefined;
             if (!t) throw new Error("no probe target");
-            return { amount: probePrice(BigInt(t.requirement.amount ?? 0)).toString(), asset: ctx.usdcTokenId };
+            return probePrice(t.usdAtomic);
           },
-          extra: ownExtra,
-        },
+        }),
         resource: `${base}/probe`,
         description: "paidcheck /probe: buy once from the seller and check P1-P4 (exact debit, 2xx, no double charge, paid to the bound payTo)",
         mimeType: "application/json",

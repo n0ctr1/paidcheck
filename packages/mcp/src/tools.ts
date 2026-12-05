@@ -51,7 +51,7 @@ export function createServer(o: ToolOptions): McpServer {
     if (o.remote) {
       return text({
         paid: true,
-        how: `This hosted server holds no payer key. POST ${DEFAULT_API}/check with body ${JSON.stringify(requirement ? { requirement, resourceUrl } : { url })} and pay its 402 (x402, USDC on hedera:testnet) from your own account, or run the local MCP server, which pays for you: ${DEFAULT_API.replace("api.", "")}/llms.txt`,
+        how: `This hosted server holds no payer key. POST ${DEFAULT_API}/check with body ${JSON.stringify(requirement ? { requirement, resourceUrl } : { url })} and pay its 402 (x402 on hedera:testnet, USDC or HBAR) from your own account, or run the local MCP server, which pays for you: ${DEFAULT_API.replace("api.", "")}/llms.txt`,
         tiers: { bound: "pay", mismatch: "never pay", unbound: "your owner's policy (default: do not pay)", "not-read": "never counts as checked" },
       });
     }

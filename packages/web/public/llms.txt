@@ -1,6 +1,6 @@
 # paidcheck
 
-> paidcheck answers one question before an x402 payment is signed: does the `payTo` in the 402 answer belong to the agent you meant to pay? It reads the seller's public identity (ERC-8004 registry on Hedera testnet, ERC-8478 payee delegation, ENS records under paidcheck.eth on Sepolia, the Hedera account behind `payTo`) at one block per chain and returns a tier. Payments are USDC on Hedera testnet through x402.
+> paidcheck answers one question before an x402 payment is signed: does the `payTo` in the 402 answer belong to the agent you meant to pay? It reads the seller's public identity (ERC-8004 registry on Hedera testnet, ERC-8478 payee delegation, ENS records under paidcheck.eth on Sepolia, the Hedera account behind `payTo`) at one block per chain and returns a tier. Payments are x402 on Hedera testnet, in USDC or HBAR (`/check` and `/probe` list both; `/mint` is USDC).
 
 Tiers and what to do with them:
 

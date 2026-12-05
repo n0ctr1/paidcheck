@@ -253,8 +253,12 @@ Paid routes (`/check`, `/probe`, the fixtures) accept `Idempotency-Key`: a retry
 key and request gets the first answer, with its `PAYMENT-RESPONSE`, and no new 402, so a buyer
 that lost a response never pays twice. Keys are kept in memory for 24 h.
 
-All x402 payments are USDC on Hedera testnet through the Blocky402 facilitator, paid to
-paidcheck's account `0.0.10398276`.
+All x402 payments go through the Blocky402 facilitator on Hedera testnet to paidcheck's
+account `0.0.10398276`. `/check` and `/probe` take USDC or HBAR: the 402 answer lists the
+USDC price first and the same price in HBAR at the network exchange rate from the mirror node
+(`/api/v1/network/exchangerate`, updated hourly), since most agents on Hedera testnet hold
+HBAR. HBAR revenue is booked in HBAR with its USD value at that rate. `/probe` buys from
+sellers that take USDC or HBAR. `/mint` is quoted and paid in USDC.
 
 ## Economics
 

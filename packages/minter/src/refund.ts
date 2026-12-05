@@ -29,8 +29,11 @@ export interface Payout {
   /** Submits signed bytes; a duplicate of an executed transaction is not an error. */
   submit(bytes: string): Promise<void>;
   outcome(txId: string): Promise<"settled" | "failed" | "unknown">;
-  /** The USDC payment into the operator made by a settled transaction; null if not visible yet. */
-  incoming(txId: string): Promise<IncomingPayment | null>;
+  /**
+   * The payment into the operator made by a settled transaction, in `asset` (default USDC;
+   * "0.0.0" = HBAR); null if not visible yet.
+   */
+  incoming(txId: string, asset?: string): Promise<IncomingPayment | null>;
 }
 
 export class HtsPayout implements Payout {
@@ -66,8 +69,8 @@ export class HtsPayout implements Payout {
     return hederaTxOutcome(this.mirrorUrl, txId);
   }
 
-  incoming(txId: string) {
-    return mirrorIncomingPayment(this.mirrorUrl, txId, this.tokenId, this.operatorId);
+  incoming(txId: string, asset?: string) {
+    return mirrorIncomingPayment(this.mirrorUrl, txId, asset ?? this.tokenId, this.operatorId);
   }
 }
 

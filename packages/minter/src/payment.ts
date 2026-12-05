@@ -31,6 +31,9 @@ export async function hederaTxOutcome(mirrorUrl: string, txId: string): Promise<
  * fee payer, so the debited account is the payer, whoever the seller in the request is.
  * Null when the bytes are not such a transfer.
  */
+/** Hedera's native asset in x402 (HBAR, in tinybar). */
+export const HBAR_ASSET = "0.0.0";
+
 export function payerFromSignedTransfer(txB64: string, tokenId: string): string | null {
   let tx: Transaction;
   try {
@@ -39,6 +42,11 @@ export function payerFromSignedTransfer(txB64: string, tokenId: string): string 
     return null;
   }
   if (!(tx instanceof TransferTransaction)) return null;
+  // HBAR (asset "0.0.0"): the transfer list itself; fees are paid by the facilitator outside it.
+  if (tokenId === HBAR_ASSET) {
+    const debits = [...tx.hbarTransfers.keys()].filter((account) => tx.hbarTransfers.get(account)!.isNegative());
+    return debits.length === 1 ? debits[0]!.toString() : null;
+  }
   const moves = tx.tokenTransfers.get(TokenId.fromString(tokenId));
   if (!moves) return null;
   const debits = [...moves.keys()].filter((account) => moves.get(account)!.isNegative());
@@ -54,11 +62,21 @@ export async function mirrorIncomingPayment(mirrorUrl: string, txId: string, tok
   const res = await withRetry(() => fetch(`${mirrorUrl.replace(/\/$/, "")}/api/v1/transactions/${mirrorTxId(txId)}`), { what: "payment lookup" });
   if (res.status === 404 || !res.ok) return null;
   const d = (await res.json()) as {
-    transactions: { result: string; token_transfers?: { token_id: string; account: string; amount: number }[] }[];
+    transactions: {
+      result: string; transaction_id?: string;
+      transfers?: { account: string; amount: number }[];
+      token_transfers?: { token_id: string; account: string; amount: number }[];
+    }[];
   };
   const tx = d.transactions.find((t) => t.result === "SUCCESS");
   if (!tx) return null;
-  const moves = (tx.token_transfers ?? []).filter((t) => t.token_id === tokenId);
+  // HBAR: the mirror node's `transfers` also hold the fees, debited from the transaction's fee
+  // payer (the facilitator) and credited to the node and fee accounts. The payer is the one
+  // other debited account.
+  const feePayer = tx.transaction_id?.split("-")[0];
+  const moves = tokenId === HBAR_ASSET
+    ? (tx.transfers ?? []).filter((t) => t.account !== feePayer)
+    : (tx.token_transfers ?? []).filter((t) => t.token_id === tokenId);
   const credited = moves.filter((t) => t.account === payTo && t.amount > 0).reduce((a, t) => a + BigInt(t.amount), 0n);
   const debits = moves.filter((t) => t.amount < 0);
   if (credited === 0n || debits.length !== 1) return null;

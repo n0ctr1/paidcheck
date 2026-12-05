@@ -28,6 +28,7 @@ import {
 import type { PaymentRequirement } from "@paidcheck/binding";
 import { decodePaymentSignatureHeader } from "@x402/core/http";
 import { Transaction } from "@hiero-ledger/sdk";
+import { valueOf } from "./pricing.js";
 
 /**
  * $0.005 by default. Measured on Hedera testnet (Dec 2026): each paid check writes two HCS
@@ -40,7 +41,8 @@ const MAX_REQUIREMENTS = 4;
 export interface CheckRecord {
   id: string;
   at: string;
-  payment: { txId: string; payer: string; amountAtomic: string; settledTx?: string; payerConfirmed?: boolean };
+  /** asset: the one paid in, USDC when absent (records before HBAR was accepted). */
+  payment: { txId: string; payer: string; amountAtomic: string; asset?: string; settledTx?: string; payerConfirmed?: boolean };
   reports: CheckReport[];
   hcs: Record<string, SubmitIntent>;
   revenueDone?: boolean;
@@ -127,8 +129,9 @@ export function checkHandler(ctx: MinterContext, getCtx: () => CheckContext) {
       at: new Date().toISOString(),
       payment: {
         txId: txId ?? "unknown",
-        payer: (txB64 && payerFromSignedTransfer(txB64, ctx.usdcTokenId)) || "unknown",
+        payer: (txB64 && payerFromSignedTransfer(txB64, payload?.accepted.asset ?? ctx.usdcTokenId)) || "unknown",
         amountAtomic: payload?.accepted.amount ?? CHECK_PRICE_ATOMIC.toString(),
+        asset: payload?.accepted.asset ?? ctx.usdcTokenId,
       },
       reports,
       hcs: {},
@@ -156,17 +159,17 @@ export async function writeCheckRevenue(ctx: MinterContext, store: CheckStore, r
 async function writeCheckRevenueOnce(ctx: MinterContext, store: CheckStore, r: CheckRecord) {
   if (r.revenueDone) return;
   if (!r.payment.payerConfirmed) {
-    const seen = await ctx.payout.incoming(r.payment.settledTx ?? r.payment.txId);
+    const seen = await ctx.payout.incoming(r.payment.settledTx ?? r.payment.txId, r.payment.asset);
     if (!seen) throw new Error(`check payment ${r.payment.txId} not visible yet`);
     r.payment.payer = seen.payer;
     r.payment.amountAtomic = seen.amountAtomic.toString();
     r.payment.payerConfirmed = true;
     await store.save(r);
   }
-  const amount = formatUnits(BigInt(r.payment.amountAtomic), 6);
   const line: LedgerEntry = {
     v: 1, k: `check:${r.id}:revenue`, t: "revenue", tag: paymentTag(ctx, r.payment.payer), item: "check",
-    amt: amount, unit: "USDC", usd: amount, ref: r.payment.settledTx ?? r.payment.txId, from: r.payment.payer,
+    ...(await valueOf(ctx, r.payment.asset ?? ctx.usdcTokenId, BigInt(r.payment.amountAtomic))),
+    ref: r.payment.settledTx ?? r.payment.txId, from: r.payment.payer,
   };
   await submitOnce(ctx.hcs, ctx.topics.ledger, line, r.hcs[line.k], async (i) => {
     r.hcs[line.k] = i;
