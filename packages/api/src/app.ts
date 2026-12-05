@@ -30,6 +30,7 @@ import { CHECK_PRICE_ATOMIC, CheckStore, afterCheckSettled, checkContextFrom, ch
 import { mountFixtures, type FixtureConfig } from "@paidcheck/fixtures";
 import type { x402Client } from "@x402/core/client";
 import { bazaarResourceServerExtension, declareDiscoveryExtension } from "@x402/extensions/bazaar";
+import { PAYMENT_IDENTIFIER, declarePaymentIdentifierExtension, paymentIdentifierResourceServerExtension } from "@x402/extensions/payment-identifier";
 import type { PaymentRequirement } from "@paidcheck/binding";
 import { ProbeStore, mountProbe, probePrice, writeProbeLines, type ProbeTarget } from "./probe.js";
 import { hbarRate, tinybarFor } from "./pricing.js";
@@ -274,7 +275,11 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
   };
 
   const server = new x402ResourceServer(opts.facilitator).register(NETWORK, new ExactHederaScheme())
-    .registerExtension(bazaarResourceServerExtension);
+    .registerExtension(bazaarResourceServerExtension)
+    .registerExtension(paymentIdentifierResourceServerExtension);
+  // payment-identifier, optional: a client may put an id in its payment and retry with it
+  // without a second charge (idempotency.ts keys on it as well as on Idempotency-Key).
+  const paymentIdentifier = { [PAYMENT_IDENTIFIER]: declarePaymentIdentifierExtension(false) };
   // x402 Bazaar: the facilitator (Blocky402) lists routes that declare the discovery extension
   // once a paying client echoes it. The resource URL is given explicitly: behind the TLS proxy
   // the app itself sees http, and catalogs drop non-https or relative resource URLs.
@@ -332,7 +337,7 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
         serviceName: "paidcheck check",
         tags: ["x402", "payee-check", "erc-8004", "ens", "hedera"],
         iconUrl: "https://paidcheck.dev/apple-touch-icon.png",
-        extensions: declareDiscoveryExtension({
+        extensions: { ...paymentIdentifier, ...declareDiscoveryExtension({
           bodyType: "json",
           input: { url: "https://api.paidcheck.dev/fixtures/weather" },
           inputSchema: {
@@ -343,7 +348,7 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
             },
           },
           output: { example: { reports: [reportExample], payment: "0.0.7162784@1796423803.405461348" } },
-        }),
+        }) },
       },
       "POST /probe": {
         accepts: both({
@@ -362,12 +367,12 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
         serviceName: "paidcheck probe",
         tags: ["x402", "payee-check", "probe", "hedera"],
         iconUrl: "https://paidcheck.dev/apple-touch-icon.png",
-        extensions: declareDiscoveryExtension({
+        extensions: { ...paymentIdentifier, ...declareDiscoveryExtension({
           bodyType: "json",
           input: { url: "https://api.paidcheck.dev/fixtures/weather" },
           inputSchema: { properties: { url: { type: "string", description: "x402 resource to buy from (also accepted as ?url=)" } } },
           output: { example: { probe: { ...reportExample, checks: { P1: "pass", P2: "pass", P3: "pass", P4: "pass" }, hcsRef: "0.0.11722273/14" } } },
-        }),
+        }) },
       },
     },
     server,
