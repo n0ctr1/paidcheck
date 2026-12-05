@@ -142,14 +142,57 @@ export interface SubmitIntent {
  * persisted (`intent`), polling continues for MIRROR_GRACE_MS after it, so mirror lag cannot
  * cause a second copy. The new intent is persisted (via `persist`) before submitting.
  */
+type Done = SubmitIntent & { sequence: string };
+const guards = new WeakMap<object, { inflight: Map<string, Promise<Done>>; recent: Map<string, { done: Done; at: number }> }>();
+const RECENT_MS = 30 * 60_000;
+
+/**
+ * In-process guard on top of the mirror check: a second writer of the same key (another copy
+ * of the record, e.g. the request path and the sweep) waits for the first and reuses its
+ * result instead of submitting before the mirror node shows the first copy.
+ */
 export async function submitOnce(
   hcs: Hcs,
   topicId: string,
   m: HcsMessage,
   intent: SubmitIntent | undefined,
   persist: (i: SubmitIntent) => Promise<void>,
-): Promise<SubmitIntent & { sequence: string }> {
-  if (intent?.sequence) return intent as SubmitIntent & { sequence: string };
+): Promise<Done> {
+  if (intent?.sequence) return intent as Done;
+  const key = `${topicId}:${m.k}`;
+  let g = guards.get(hcs);
+  if (!g) guards.set(hcs, (g = { inflight: new Map(), recent: new Map() }));
+  const { inflight, recent } = g;
+  const known = recent.get(key);
+  if (known && Date.now() - known.at < RECENT_MS) {
+    await persist(known.done);
+    return known.done;
+  }
+  const running = inflight.get(key);
+  if (running) {
+    const done = await running;
+    await persist(done);
+    return done;
+  }
+  const p = submitOnceUnguarded(hcs, topicId, m, intent, persist);
+  inflight.set(key, p);
+  try {
+    const done = await p;
+    recent.set(key, { done, at: Date.now() });
+    for (const [k, v] of recent) if (Date.now() - v.at > RECENT_MS) recent.delete(k);
+    return done;
+  } finally {
+    inflight.delete(key);
+  }
+}
+
+async function submitOnceUnguarded(
+  hcs: Hcs,
+  topicId: string,
+  m: HcsMessage,
+  intent: SubmitIntent | undefined,
+  persist: (i: SubmitIntent) => Promise<void>,
+): Promise<Done> {
   for (;;) {
     const found = await hcs.findByKey(topicId, m.k);
     if (found) {
