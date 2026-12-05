@@ -1,4 +1,5 @@
 import { Hono, type MiddlewareHandler } from "hono";
+import type { LocalAccount } from "viem";
 import { Transaction } from "@hiero-ledger/sdk";
 import { x402ResourceServer } from "@x402/core/server";
 import { decodePaymentResponseHeader, decodePaymentSignatureHeader, type FacilitatorClient, type HTTPRequestContext, type PaymentOption } from "@x402/core/http";
@@ -80,6 +81,8 @@ export interface AppOptions {
   publicBaseUrl?: string;
   /** paidcheck's own agent; delegations by asset (selfDelegation.ts) go into its 402 extra. */
   self?: { agentId: string; name: string; delegations?: Record<string, unknown> };
+  /** paidcheck's agent wallet: signs a PayeeAttestation for every bound report (Tachi guard). */
+  attester?: LocalAccount;
 }
 
 export function publicJob(job: MintJob) {
@@ -394,7 +397,7 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
   app.use("/fixtures/*", idem);
   if (opts.probeClient) mountProbe(app, ctx, { paid, getCheckCtx, client: opts.probeClient, store: probes, targets: probeTargets, mode: () => opts.economy?.state.mode ?? "normal" });
   if (opts.fixtures) mountFixtures(app, server, opts.fixtures);
-  app.post("/check", checkHandler(ctx, getCheckCtx));
+  app.post("/check", checkHandler(ctx, getCheckCtx, opts.attester));
 
   /** Free: the finished mint of a name (for sellers renewing their delegation). */
   /**

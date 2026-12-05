@@ -29,6 +29,8 @@ import type { PaymentRequirement } from "@paidcheck/binding";
 import { decodePaymentSignatureHeader } from "@x402/core/http";
 import { Transaction } from "@hiero-ledger/sdk";
 import { valueOf } from "./pricing.js";
+import { attest } from "@paidcheck/tachi";
+import type { LocalAccount } from "viem";
 
 /**
  * $0.005 by default. Measured on Hedera testnet (Dec 2026): each paid check writes two HCS
@@ -108,8 +110,13 @@ export function checkEntry(r: CheckReport, ref: string, k: string): CheckEntry {
   };
 }
 
-/** Handler between x402 verify and settle: computes the reports and keeps them on the context. */
-export function checkHandler(ctx: MinterContext, getCtx: () => CheckContext) {
+/**
+ * Handler between x402 verify and settle: computes the reports and keeps them on the context.
+ * With an attester, every bound report also carries a PayeeAttestation (packages/tachi): the
+ * agent wallet as payee, the resource, the evidence hash and a 10-minute expiry, signed by
+ * paidcheck's agent wallet, so a contract on another chain can refuse unbound payees.
+ */
+export function checkHandler(ctx: MinterContext, getCtx: () => CheckContext, attester?: LocalAccount) {
   let cctx: CheckContext | undefined;
   return async (c: Context) => {
     let input;
@@ -137,7 +144,12 @@ export function checkHandler(ctx: MinterContext, getCtx: () => CheckContext) {
       hcs: {},
     };
     c.set("checkRecord" as never, record as never);
-    return c.json({ reports });
+    if (!attester) return c.json({ reports });
+    const attested = await Promise.all(reports.map(async (r) => {
+      const attestation = await attest(attester, r).catch(() => null);
+      return attestation ? { ...r, attestation } : r;
+    }));
+    return c.json({ reports: attested });
   };
 }
 

@@ -62,7 +62,9 @@ const probeClient = x402Client.fromConfig({
 const economy = new Economy(ctx, { file: process.env.ECONOMY_FILE?.trim() || "data/economy.json", baseMarginUsd: ctx.marginUsd });
 await economy.tick().catch((e) => console.error(`economy: ${e instanceof Error ? e.message : String(e)}`));
 setInterval(() => void economy.tick().catch((e) => console.error(`economy: ${e instanceof Error ? e.message : String(e)}`)), 5 * 60_000);
-const { app, sweep, watch } = createApp(ctx, { facilitator, fixtures, publicBaseUrl, self, probeClient, economy, boardScan: process.env.BOARD_SCAN !== "off", quotesPerMinute: Number(process.env.QUOTE_RATE_PER_MIN ?? 10) });
+// The same agent wallet (ERC-8004 agent 232) attests bound payees for PayeeGuard on Tachi.
+const attester = privateKeyToAccount(parseEcdsaKey(process.env.HEDERA_PRIVATE_KEY!));
+const { app, sweep, watch } = createApp(ctx, { facilitator, fixtures, publicBaseUrl, self, attester, probeClient, economy, boardScan: process.env.BOARD_SCAN !== "off", quotesPerMinute: Number(process.env.QUOTE_RATE_PER_MIN ?? 10) });
 // Resume unfinished jobs now, then keep checking (waiting jobs need the seller's setAgentWallet).
 await sweep();
 setInterval(() => void sweep().catch((e) => console.error("sweep:", e)), 30_000);
