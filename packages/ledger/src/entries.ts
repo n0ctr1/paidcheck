@@ -40,7 +40,8 @@ export interface VerdictEntry {
   v: 1;
   k: string;
   t: "verdict";
-  verdict: "bound" | "unbound";
+  /** retired / active: fleet status (paidcheck:status), see watch. */
+  verdict: "bound" | "unbound" | "retired" | "active";
   reason?: string;
   name: string;
   resolver: string;

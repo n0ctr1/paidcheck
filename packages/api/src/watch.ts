@@ -9,6 +9,11 @@
  * written and the record points at it. An endpoint that cannot be read changes nothing: no
  * fresh data is no evidence either way. A change is confirmed by a second read first.
  *
+ * Fleet status (paidcheck:status): a name whose payee stays unbound, or whose endpoint stays
+ * unreadable, for RETIRE_AFTER_HOURS is retired (verdict on HCS, status "retired"); the next
+ * time it is read bound it becomes active again. Retirement does not touch the seller's name
+ * or records: it is paidcheck's public statement that the agent dropped out of the fleet.
+ *
  * Watch state lives in its own store (data/watch, one record per name), so it never races the
  * mint jobs; its Sepolia transactions and HCS messages are persisted before they are sent.
  */
@@ -17,7 +22,7 @@ import { dnsEncode, permissionedResolverAbi } from "@paidcheck/ens-v2";
 import { ERC8004_TESTNET } from "@paidcheck/erc8004";
 import { HEDERA_TESTNET_CHAIN_ID } from "@paidcheck/hedera";
 import { submitOnce, type VerdictEntry } from "@paidcheck/ledger";
-import { BOUND_KEY, JobStore, currentPrices, errorMessage, gasLine, sendOnce, type MintJob, type MinterContext } from "@paidcheck/minter";
+import { BOUND_KEY, STATUS_KEY, JobStore, currentPrices, errorMessage, gasLine, sendOnce, type MintJob, type MinterContext } from "@paidcheck/minter";
 import { checkRequirement, fetchPaymentRequired, type CheckContext, type CheckReport } from "@paidcheck/readers";
 
 export interface WatchState {
@@ -29,7 +34,15 @@ export interface WatchState {
   pending?: { report: CheckReport };
   last?: { at: string; ok: boolean; tier?: string; outcomes?: CheckReport["outcomes"]; payTo?: string; ensBound?: string | null; error?: string };
   history: { at: string; state: "bound" | "revoked"; verdict: string; tx: string; reason: string }[];
+  /** paidcheck:status; absent = active. */
+  status?: "active" | "retired";
+  /** Since when the name has been continuously revoked or unreadable. */
+  badSince?: string;
+  statusChanges?: number;
+  statusPending?: { next: "active" | "retired"; reason: string };
 }
+
+export const RETIRE_AFTER_MS = Number(process.env.RETIRE_AFTER_HOURS ?? 6) * 3_600_000;
 
 export type WatchRecord = MintJob & { watch: WatchState; jobId: string };
 
@@ -96,6 +109,11 @@ export class Watch {
     w.watch.last = read(r)
       ? { at: new Date().toISOString(), ok: true, tier: r.tier, outcomes: r.outcomes, payTo: r.payTo, ensBound: r.ens?.bound ?? null }
       : { at: new Date().toISOString(), ok: false, error: "error" in r ? r.error : "not-read" };
+    // Fleet status: how long the name has been continuously bad (revoked or unreadable).
+    const goodNow = read(r) && (r as CheckReport).tier === "bound";
+    if (goodNow) delete w.watch.badSince;
+    else w.watch.badSince ??= w.watch.last.at;
+    await this.fleet(job, w, goodNow);
     if (!read(r) && !pending) return this.save(w);
 
     const want = (x: CheckReport) => (x.tier === "bound" ? "bound" : "revoked") as WatchState["state"];
@@ -154,6 +172,50 @@ export class Watch {
     delete w.watch.pending;
     console.log(`watch ${job.name}: ${next} (${ref}, ${record.hash})`);
     return this.save(w);
+  }
+
+  /** Retire after RETIRE_AFTER_MS of bad reads; reactivate on the first good one. */
+  private async fleet(job: MintJob, w: WatchRecord, goodNow: boolean) {
+    const status = w.watch.status ?? "active";
+    if (!w.watch.statusPending) {
+      if (status === "active" && w.watch.badSince && Date.now() - Date.parse(w.watch.badSince) >= RETIRE_AFTER_MS) {
+        const hours = Math.round((Date.now() - Date.parse(w.watch.badSince)) / 3_600_000);
+        const why = w.watch.last?.ok ? `payee ${w.watch.last.tier}` : `endpoint unreadable (${w.watch.last?.error ?? "not read"})`;
+        w.watch.statusPending = { next: "retired", reason: `watch: ${why} for ${hours} h` };
+      } else if (status === "retired" && goodNow) {
+        w.watch.statusPending = { next: "active", reason: "watch: payee bound again" };
+      } else return;
+      w.watch.statusChanges = (w.watch.statusChanges ?? 0) + 1;
+      await this.save(w);
+    }
+    const { next, reason } = w.watch.statusPending!;
+    const n = w.watch.statusChanges!;
+    const key = `${w.id}:status:${n}`;
+    const r = w.watch.last;
+    const entry: VerdictEntry = {
+      v: 1, k: key, t: "verdict", verdict: next, reason: reason.slice(0, 300), name: job.name, resolver: job.resolver!,
+      agent: `eip155:${HEDERA_TESTNET_CHAIN_ID}:${ERC8004_TESTNET.identityRegistry}#${job.agentId}`,
+      wallet: job.input.seller.evm, payTo: r?.payTo ?? job.input.seller.accountId, checks: {},
+      blocks: { sepolia: "", hedera: "" }, job: job.id,
+    };
+    const done = await submitOnce(this.ctx.hcs, this.ctx.topics.verdicts, entry, w.hcs[key], async (i) => {
+      w.hcs[key] = i;
+      await this.store.save(w);
+    });
+    const txKey = `sepolia.status:${n}`;
+    const { record } = await sendOnce(this.ctx.sepolia, this.store, w, txKey, {
+      to: job.resolver!,
+      data: encodeFunctionData({ abi: permissionedResolverAbi, functionName: "setText", args: [dnsEncode(job.name), STATUS_KEY, next] }),
+    });
+    const line = gasLine(w, txKey, await currentPrices(this.ctx));
+    await submitOnce(this.ctx.hcs, this.ctx.topics.ledger, line, w.hcs[line.k], async (i) => {
+      w.hcs[line.k] = i;
+      await this.store.save(w);
+    });
+    w.watch.status = next;
+    delete w.watch.statusPending;
+    console.log(`watch ${job.name}: ${next} (${this.ctx.topics.verdicts}@${done.sequence}, ${record.hash})`);
+    await this.save(w);
   }
 
   private async save(w: WatchRecord) {

@@ -14,7 +14,7 @@ import {
 import { ERC8004_TESTNET, decodeDataUri, ensNameOf, identityRegistryAbi } from "@paidcheck/erc8004";
 import { HEDERA_TESTNET_CHAIN_ID, getMirrorAccount } from "@paidcheck/hedera";
 import type { MinterContext } from "./context.js";
-import { findResolver, resolveData, resolveText } from "@paidcheck/ens-v2";
+import { findResolver, resolveAddr, resolveData, resolveText } from "@paidcheck/ens-v2";
 import { expectedRecords } from "./records.js";
 import type { MintJob } from "./types.js";
 
@@ -60,6 +60,8 @@ export async function checkBinding(ctx: MinterContext, job: MintJob): Promise<Bi
   const texts = await Promise.all(Object.entries(expected.texts).map(async ([k, v]) => (await resolveText(ctx.sepolia.pc, name, k, sepoliaBlock)) === v));
   const data = await Promise.all(Object.entries(expected.data).map(async ([k, v]) => (await resolveData(ctx.sepolia.pc, name, k, sepoliaBlock)).toLowerCase() === v.toLowerCase()));
 
+  const addrs = await Promise.all(Object.entries(expected.addrs).map(async ([c, v]) => (await resolveAddr(ctx.sepolia.pc, name, BigInt(c), sepoliaBlock)).toLowerCase() === v.toLowerCase()));
+
   let consentValid = false;
   try {
     const proof = await resolveData(ctx.sepolia.pc, name, accountProofKey(HEDERA_TESTNET_CHAIN_ID, input.seller.evm), sepoliaBlock);
@@ -90,6 +92,7 @@ export async function checkBinding(ctx: MinterContext, job: MintJob): Promise<Bi
     sellerHasNoRegistryRoles: sellerRoles[0] === 0n && sellerRoles[1] === 0n,
     textRecords: texts.every(Boolean),
     dataRecords: data.every(Boolean),
+    addrRecords: addrs.every(Boolean),
     ensip25RegistryToName: fileClaimsName,
     ensip28Consent: consentValid,
     agentOwnedBySeller: isAddressEqual(agentOwner, input.seller.evm),

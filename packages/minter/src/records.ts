@@ -9,6 +9,7 @@ import {
   encodeAccounts,
   encodeAccountsChains,
   encodePaymentPreference,
+  RESOLVER_OPERATOR_ROLES,
   ensip25Key,
   permissionedResolverAbi,
 } from "@paidcheck/ens-v2";
@@ -22,12 +23,20 @@ export const PAYEE_NETWORK = "hedera:testnet";
 
 /** Text key paidcheck keeps for itself: "<topicId>@<sequence>" of the latest verdict. */
 export const BOUND_KEY = "paidcheck:bound";
-/** ENSIP-26 keys the seller may edit itself after the mint. */
-export const SELLER_TEXT_KEYS = ["agent-context", "agent-endpoint[web]"] as const;
+/** Text key paidcheck keeps for itself: "active", or "retired" once the binding stayed broken. */
+export const STATUS_KEY = "paidcheck:status";
+/** The only records paidcheck may write after the handover (setter roles, ENSv2 EAC). */
+export const PAIDCHECK_KEYS = [BOUND_KEY, STATUS_KEY] as const;
+/** ENSIP-11: coin type of an EVM chain is 0x80000000 | chainId; Hedera testnet EVM is 296. */
+export const HEDERA_COIN_TYPE = (0x80000000 | HEDERA_TESTNET_CHAIN_ID) >>> 0;
+/** Default ENSIP-5 avatar of an issued name; the seller can change it (it owns the resolver). */
+export const DEFAULT_AVATAR = "https://paidcheck.dev/apple-touch-icon.png";
 
 export interface ExpectedRecords {
   texts: Record<string, string>;
   data: Record<string, Hex>;
+  /** ENSIP-9/11 addresses by coin type. */
+  addrs: Record<string, Hex>;
 }
 
 /**
@@ -41,6 +50,10 @@ export interface ExpectedRecords {
 export function expectedRecords(input: MintInput, agentId: bigint, usdcTokenId: string): ExpectedRecords {
   return {
     texts: {
+      // ENSIP-5 profile, so the name reads as an agent in any ENS client.
+      description: input.agentContext.slice(0, 280),
+      url: new URL(input.endpoint).origin,
+      avatar: DEFAULT_AVATAR,
       "agent-context": input.agentContext,
       "agent-endpoint[web]": input.endpoint,
       [ensip25Key(HEDERA_TESTNET_CHAIN_ID, ERC8004_TESTNET.identityRegistry, agentId)]: "1",
@@ -51,6 +64,8 @@ export function expectedRecords(input: MintInput, agentId: bigint, usdcTokenId: 
       [ACCOUNTS_CHAINS_KEY]: encodeAccountsChains([BigInt(HEDERA_TESTNET_CHAIN_ID)]),
       [PAYMENT_PREFERENCE_KEY]: encodePaymentPreference([{ chainId: HEDERA_TESTNET_CHAIN_ID, token: entityEvmAddress(usdcTokenId) }]),
     },
+    // "A name others can pay": the name resolves to the seller's account on Hedera's EVM.
+    addrs: { [String(HEDERA_COIN_TYPE)]: input.seller.evm },
   };
 }
 
@@ -61,19 +76,36 @@ export function recordCalls(name: string, r: ExpectedRecords): Hex[] {
       encodeFunctionData({ abi: permissionedResolverAbi, functionName: "setText", args: [dns, k, v] })),
     ...Object.entries(r.data).map(([k, v]) =>
       encodeFunctionData({ abi: permissionedResolverAbi, functionName: "setData", args: [dns, k, v] })),
+    ...Object.entries(r.addrs).map(([coinType, a]) =>
+      encodeFunctionData({ abi: permissionedResolverAbi, functionName: "setAddress", args: [dns, BigInt(coinType), a] })),
   ];
 }
 
-/** Finalize: seller's per-key text roles plus paidcheck:bound, in one multicall. */
-export function finalizeCalls(name: string, seller: `0x${string}`, bound: string): Hex[] {
+/**
+ * Handover (ENSv2 Enhanced Access Control): the seller gets every resolver role and its
+ * admin; paidcheck keeps only the setter roles of its own two keys and gives up the rest.
+ * Order matters: paidcheck grants itself the setter roles while it still holds the admin
+ * roles, and revokes its root roles last. Simulated against a live resolver before use.
+ */
+export function handoverCalls(name: string, seller: Hex, operator: Hex): Hex[] {
   const dns = dnsEncode(name);
   return [
-    ...SELLER_TEXT_KEYS.map((key) =>
-      encodeFunctionData({
-        abi: permissionedResolverAbi, functionName: "grantSetterRoles",
-        args: [encodeFunctionData({ abi: permissionedResolverAbi, functionName: "setText", args: [dns, key, ""] }), seller],
-      })),
+    ...PAIDCHECK_KEYS.map((key) => encodeFunctionData({
+      abi: permissionedResolverAbi, functionName: "grantSetterRoles",
+      args: [encodeFunctionData({ abi: permissionedResolverAbi, functionName: "setText", args: [dns, key, ""] }), operator],
+    })),
+    encodeFunctionData({ abi: permissionedResolverAbi, functionName: "grantRootRoles", args: [RESOLVER_OPERATOR_ROLES, seller] }),
+    encodeFunctionData({ abi: permissionedResolverAbi, functionName: "revokeRootRoles", args: [RESOLVER_OPERATOR_ROLES, operator] }),
+  ];
+}
+
+/** Finalize: paidcheck:bound and paidcheck:status, then the handover, in one multicall. */
+export function finalizeCalls(name: string, seller: Hex, operator: Hex, bound: string): Hex[] {
+  const dns = dnsEncode(name);
+  return [
     encodeFunctionData({ abi: permissionedResolverAbi, functionName: "setText", args: [dns, BOUND_KEY, bound] }),
+    encodeFunctionData({ abi: permissionedResolverAbi, functionName: "setText", args: [dns, STATUS_KEY, "active"] }),
+    ...handoverCalls(name, seller, operator),
   ];
 }
 

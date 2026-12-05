@@ -13,8 +13,9 @@ import type { MintJob } from "./types.js";
 
 /**
  * Finalize, once the seller's setAgentWallet is on chain: verify the whole binding at pinned
- * blocks, write the mint verdict to HCS, then grant the seller's per-key text roles and set
- * paidcheck:bound = "<topicId>@<sequence>" in one Sepolia transaction. A failed check here is
+ * blocks, write the mint verdict to HCS, then set paidcheck:bound = "<topicId>@<sequence>" and
+ * paidcheck:status = "active" and hand the resolver over to the seller (paidcheck keeps only
+ * those two keys) in one Sepolia transaction. A failed check here is
  * paidcheck's fault (every input was checked and paid for), so it is terminal. Resumable.
  */
 export async function finalizeSteps(ctx: MinterContext, job: MintJob): Promise<void> {
@@ -44,7 +45,7 @@ export async function finalizeSteps(ctx: MinterContext, job: MintJob): Promise<v
     to: job.resolver!,
     data: encodeFunctionData({
       abi: permissionedResolverAbi, functionName: "multicall",
-      args: [finalizeCalls(job.name, job.input.seller.evm, bound)],
+      args: [finalizeCalls(job.name, job.input.seller.evm, ctx.sepolia.wallet.account.address, bound)],
     }),
   });
 
