@@ -4,6 +4,13 @@ import { createApp } from "./app.js";
 import { loadMinterContext } from "./context.js";
 import { ERC8004_TESTNET } from "@paidcheck/erc8004";
 import { readFile } from "node:fs/promises";
+import { PrivateKey } from "@hiero-ledger/sdk";
+import { x402Client } from "@x402/core/client";
+import { createClientHederaSigner } from "@x402/hedera";
+import { ExactHederaScheme } from "@x402/hedera/exact/client";
+import { parseEcdsaKey } from "./context.js";
+import { PROBE_MAX_ATOMIC } from "./probe.js";
+import { formatUnits } from "@paidcheck/ledger";
 
 const ctx = await loadMinterContext();
 const facilitator = new HTTPFacilitatorClient({ url: process.env.X402_FACILITATOR_URL?.trim() || "https://api.testnet.blocky402.com" });
@@ -28,7 +35,14 @@ const fixtures = fixtureJob ? {
   delegation: async () => (await ctx.store.get(fixtureJob.id))?.delegation?.value ?? null,
 } : undefined;
 console.log(fixtures ? `fixtures: ${fixtureName} agent ${fixtures.agentId}` : `fixtures: off (no finished mint of ${fixtureName})`);
-const { app, sweep, watch } = createApp(ctx, { facilitator, fixtures, publicBaseUrl, self, quotesPerMinute: Number(process.env.QUOTE_RATE_PER_MIN ?? 10) });
+// /probe buys from sellers with paidcheck's own account, capped at PROBE_MAX_USD per purchase.
+const probeClient = x402Client.fromConfig({
+  schemes: [{ network: "hedera:testnet", client: new ExactHederaScheme(createClientHederaSigner(
+    ctx.operatorAccountId, PrivateKey.fromStringECDSA(parseEcdsaKey(process.env.HEDERA_PRIVATE_KEY!).slice(2)), { network: "hedera:testnet" },
+  )) }],
+  spendControls: { maxAmountPerPayment: `$${formatUnits(PROBE_MAX_ATOMIC, 6)}` },
+});
+const { app, sweep, watch } = createApp(ctx, { facilitator, fixtures, publicBaseUrl, self, probeClient, quotesPerMinute: Number(process.env.QUOTE_RATE_PER_MIN ?? 10) });
 // Resume unfinished jobs now, then keep checking (waiting jobs need the seller's setAgentWallet).
 await sweep();
 setInterval(() => void sweep().catch((e) => console.error("sweep:", e)), 30_000);

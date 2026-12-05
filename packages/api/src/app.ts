@@ -26,6 +26,9 @@ import { ERC8004_TESTNET } from "@paidcheck/erc8004";
 import { HEDERA_TESTNET_CHAIN_ID } from "@paidcheck/hedera";
 import { CHECK_PRICE_ATOMIC, CheckStore, afterCheckSettled, checkContextFrom, checkHandler, writeCheckRevenue, type CheckRecord } from "./check.js";
 import { mountFixtures, type FixtureConfig } from "@paidcheck/fixtures";
+import type { x402Client } from "@x402/core/client";
+import type { PaymentRequirement } from "@paidcheck/binding";
+import { ProbeStore, mountProbe, probePrice, writeProbeLines } from "./probe.js";
 import { mountPublic } from "./public.js";
 import { FeeBook } from "./fees.js";
 import { Watch } from "./watch.js";
@@ -57,6 +60,9 @@ export interface AppOptions {
   watchDir?: string;
   /** Demo fixtures (honest seller and impostor), when their identity exists. */
   fixtures?: FixtureConfig;
+  /** x402 client paying from paidcheck's own account; enables POST /probe. */
+  probeClient?: x402Client;
+  probesDir?: string;
   /** Public origin of the API and paidcheck's own identity, for GET /public/state. */
   publicBaseUrl?: string;
   self?: { agentId: string; name: string };
@@ -111,12 +117,15 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
   let checkCtx: CheckContext | undefined;
   const getCheckCtx = () => (checkCtx ??= opts.checkCtx ?? checkContextFrom(ctx));
   const watch = new Watch(ctx, getCheckCtx, opts.watchDir ?? process.env.WATCH_DIR?.trim() ?? "data/watch");
+  const probes = new ProbeStore(opts.probesDir ?? process.env.PROBES_DIR?.trim() ?? "data/probes");
+  const probeTargets = new Map<string, { at: number; resourceUrl: string; requirement: PaymentRequirement }>();
   const jobIntents = async () => (await ctx.store.list()).flatMap((j) => Object.values(j.hcs));
   const fees = new FeeBook(opts.feesFile ?? process.env.HCS_FEES_FILE?.trim() ?? "data/hcs-fees.json", ctx, {
     messages: async () => [
       ...(await jobIntents()),
       ...(await checks.all()).flatMap((r) => Object.values(r.hcs)),
       ...(await watch.all()).flatMap((w) => Object.values(w.hcs)),
+      ...(await probes.all()).flatMap((r) => Object.values(r.hcs)),
     ],
     bookedBefore: jobIntents,
   });
@@ -124,6 +133,11 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
   /** Resume every unfinished paid job; check waiting jobs for the seller's setAgentWallet. */
   const sweep = async () => {
     for (const job of await ctx.store.list()) if (ACTIVE.has(job.status)) kick(job.id);
+    for (const r of await probes.all()) {
+      if (r.payment.settledTx && (!r.revenueDone || (r.purchase?.tx && !r.costDone))) {
+        await writeProbeLines(ctx, probes, r).catch((e) => console.error(`probe ${r.id}: ${errorMessage(e)}`));
+      }
+    }
     for (const r of await checks.pending()) {
       if (r.payment.settledTx) await writeCheckRevenue(ctx, checks, r).catch((e) => console.error(`check ${r.id}: ${errorMessage(e)}`));
     }
@@ -266,6 +280,22 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
         description: "paidcheck /check: is this x402 payTo the agent's? ERC-8478 + ENS + Hedera profile",
         mimeType: "application/json",
       },
+      "POST /probe": {
+        accepts: {
+          scheme: "exact",
+          network: NETWORK,
+          payTo: ctx.operatorAccountId,
+          maxTimeoutSeconds: 120,
+          price: async (rc) => {
+            const url = rc.adapter.getQueryParam?.("url");
+            const t = typeof url === "string" ? probeTargets.get(url) : undefined;
+            if (!t) throw new Error("no probe target");
+            return { amount: probePrice(BigInt(t.requirement.amount ?? 0)).toString(), asset: ctx.usdcTokenId };
+          },
+        },
+        description: "paidcheck /probe: buy once from the seller and check P1-P4 (exact debit, 2xx, no double charge, paid to the bound payTo)",
+        mimeType: "application/json",
+      },
     },
     server,
   );
@@ -287,6 +317,7 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
     c.res = new Response(JSON.stringify({ reports, payment: settle.transaction }), { status: 200, headers: c.res.headers });
   };
   app.use("/check", checkBookkeeping, paid);
+  if (opts.probeClient) mountProbe(app, ctx, { paid, getCheckCtx, client: opts.probeClient, store: probes, targets: probeTargets });
   if (opts.fixtures) mountFixtures(app, server, opts.fixtures);
   app.post("/check", checkHandler(ctx, getCheckCtx));
 

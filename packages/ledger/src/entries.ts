@@ -73,7 +73,30 @@ export interface CheckEntry {
   ref: string;
 }
 
-export type HcsMessage = LedgerEntry | VerdictEntry | CheckEntry;
+/**
+ * One paid /probe: paidcheck bought from the seller itself and checked what happened after
+ * the payment (P1 exact debit, P2 2xx in time, P3 no second debit on replay, P4 paid to the
+ * checked payTo). Each result is pass, fail, or not-read (no data, never counted as pass).
+ */
+export interface ProbeEntry {
+  v: 1;
+  k: string;
+  t: "probe";
+  tier: CheckEntry["tier"];
+  resource: string;
+  payTo: string;
+  amount: string;
+  p: { P1: ProbeResult; P2: ProbeResult; P3: ProbeResult; P4: ProbeResult };
+  /** Milliseconds from the paid request to the seller's answer. */
+  ms?: number;
+  /** paidcheck's purchase from the seller. */
+  buy?: string;
+  /** Payment transaction of the probe. */
+  ref: string;
+}
+export type ProbeResult = "pass" | "fail" | "not-read" | "not-run";
+
+export type HcsMessage = LedgerEntry | VerdictEntry | CheckEntry | ProbeEntry;
 
 export function encodeMessage(m: HcsMessage): string {
   const s = JSON.stringify(m);
