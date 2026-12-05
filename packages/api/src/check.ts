@@ -143,13 +143,13 @@ export function checkHandler(ctx: MinterContext, getCtx: () => CheckContext, att
       reports,
       hcs: {},
     };
-    c.set("checkRecord" as never, record as never);
-    if (!attester) return c.json({ reports });
-    const attested = await Promise.all(reports.map(async (r) => {
+    // Attestations go into the record: the bookkeeping step rebuilds the answer from it.
+    if (attester) record.reports = await Promise.all(reports.map(async (r) => {
       const attestation = await attest(attester, r).catch((e) => { console.error(`attestation: ${errorMessage(e)}`); return null; });
       return attestation ? { ...r, attestation } : r;
     }));
-    return c.json({ reports: attested });
+    c.set("checkRecord" as never, record as never);
+    return c.json({ reports: record.reports });
   };
 }
 
