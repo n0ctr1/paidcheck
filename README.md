@@ -88,6 +88,7 @@ fact the check needs:
 | Hedera: pays for its own inputs | board purchases from live sellers (`board.purchase` lines) |
 | Hedera: ledger of revenue and costs, on HashScan | HCS topic [0.0.11722272](https://hashscan.io/testnet/topic/0.0.11722272), section 05 of the page |
 | Hedera: on-chain identity | ERC-8004 agent 232 on Hedera testnet, named `paidcheck.eth` |
+| Hedera: discoverable by other agents through a directory | `/check` and `/probe` are listed in the x402 Bazaar of the Blocky402 facilitator (`GET https://api.testnet.blocky402.com/discovery/resources`); hosted MCP server; `paidcheck.eth` records |
 
 ## How it works
 
