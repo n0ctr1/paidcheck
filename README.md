@@ -51,11 +51,43 @@ be paid (the Hedera address record), its profile and `paidcheck:bound`; the buye
 No URL is configured anywhere.
 
 **Payee board.** https://paidcheck.dev lists the x402 sellers live on Hedera (the ones
-announced in the hackathon's Hedera channel, plus any endpoint added with `POST /board`),
-read every 30 minutes with the same checks as `/check`. paidcheck also buys from each one
-with its own account (`scripts/board-probe.ts`, a per-purchase limit as its policy for
+announced in the hackathon's Discord, plus any endpoint added with `POST /board`),
+read every 30 minutes with the same checks as `/check`. paidcheck also buys from the ones it
+can pay with its own account (`scripts/board-probe.ts`, a per-purchase limit as its policy for
 unbound payees) and shows P1-P4 after payment; those purchases are its own input costs on the
 ledger (`board.purchase`).
+
+## Why ENS
+
+A payee check needs one stable thing to start from that the seller controls and the buyer can
+read without trusting the 402 answer. An ENS name is that anchor, and its records hold every
+fact the check needs:
+
+- **Who the agent is:** ENSIP-25 links the name to the ERC-8004 agent, and the agent's
+  registration file links back (both directions are read).
+- **Where it is served:** ENSIP-26 `agent-endpoint[web]` and `[mcp]`.
+- **Where it is paid:** ENSIP-28 accounts with a consent signed by each account, so a name
+  cannot claim an account that did not agree; ENSIP-9/11 `addr` on Hedera's EVM.
+- **In what:** ENSIP-31 payment preference (USDC token, or HBAR as the native asset).
+- **Whether it still holds:** `paidcheck:bound` points at the latest verdict on HCS, and
+  `paidcheck:status` says `active` or `retired`. With ENSv2 Enhanced Access Control the seller
+  owns its resolver and every other record; paidcheck keeps the setter role for these two keys
+  only, so a revocation is visible in any ENS client and nothing else of the seller's is
+  writable by paidcheck.
+- **Discovery:** the fleet is the subtree of `paidcheck.eth`, and a buyer can start from that
+  one name (see Discovery above).
+
+## Hackathon tracks
+
+| Requirement | Where |
+| --- | --- |
+| ENS: agent names registered on Sepolia and resolving | `paidcheck.eth` and its subnames, ENSv2 (https://sepolia.app.ens.domains/paidcheck.eth) |
+| ENS: working demo, no hard-coded values | every value on https://paidcheck.dev and in `/check` is read from chain at a block |
+| ENS: how ENS improves agent identity and discovery | [Why ENS](#why-ens), `scripts/discover.ts` |
+| Hedera: the agent has its own account, earns and spends | `0.0.10398276`; revenue `/mint`, `/check`, `/probe`; costs gas, HCS, purchases |
+| Hedera: pays for its own inputs | board purchases from live sellers (`board.purchase` lines) |
+| Hedera: ledger of revenue and costs, on HashScan | HCS topic [0.0.11722272](https://hashscan.io/testnet/topic/0.0.11722272), section 05 of the page |
+| Hedera: on-chain identity | ERC-8004 agent 232 on Hedera testnet, named `paidcheck.eth` |
 
 ## How it works
 
@@ -269,7 +301,9 @@ HBAR/ETH price and its source (Hedera exchange rate, Chainlink ETH/USD on Sepoli
 | | Revenue | Cost (measured) |
 | --- | --- | --- |
 | `/mint` | gas + $0.50 | Sepolia gas (name, resolver, records, roles), Hedera gas (register, URI, transfer), HCS |
-| `/check` | $0.005 | two HCS messages, about $0.0006 at 0.05 USD/HBAR |
+| `/check` | $0.005, in USDC or HBAR | two HCS messages, about $0.0006 at 0.05 USD/HBAR |
+| `/probe` | seller's price × 2.5 + $0.005 | two purchases from the seller, HCS |
+| board | none | purchases from live sellers, paid by paidcheck as its own input cost |
 | watch change | none | one HCS verdict + one Sepolia `setText` |
 
 - A mint is priced from gas measured on earlier mints plus a fixed margin, so it does not
