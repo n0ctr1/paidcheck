@@ -146,7 +146,7 @@ export function checkHandler(ctx: MinterContext, getCtx: () => CheckContext, att
     c.set("checkRecord" as never, record as never);
     if (!attester) return c.json({ reports });
     const attested = await Promise.all(reports.map(async (r) => {
-      const attestation = await attest(attester, r).catch(() => null);
+      const attestation = await attest(attester, r).catch((e) => { console.error(`attestation: ${errorMessage(e)}`); return null; });
       return attestation ? { ...r, attestation } : r;
     }));
     return c.json({ reports: attested });
