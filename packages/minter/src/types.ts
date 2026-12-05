@@ -15,6 +15,11 @@ export interface MintInput {
   agentContext: string;
   /** Seller's x402 endpoint: agent-endpoint[web] and services[web] of the registration file. */
   endpoint: string;
+  /**
+   * Hedera assets the seller is paid in (ENSIP-31 payment-preference): "0.0.0" = HBAR, or HTS
+   * token ids. Absent = USDC only (mints before this field).
+   */
+  assets?: string[];
   /** Optional MCP server URL: agent-endpoint[mcp] (ENSIP-26) and services[MCP] of the registration file. */
   mcp?: string;
   /** ENSIP-28 consent by the seller wallet for accounts[296] on <label>.<parent>. */
@@ -120,11 +125,15 @@ export interface MintJob {
    * checked by paidcheck (strict outcome verified-delegation) before it is kept. The seller
    * serves it in extra.erc8004.delegation of its 402 answers.
    */
-  delegation?: {
-    value: { message: Record<string, string>; signature: `0x${string}` };
-    validUntil: string;
-    checkedAt: string;
-    /** "<caip2>@<block>" reads the check was made at. */
-    readAt: string[];
-  };
+  delegation?: KeptDelegation;
+  /** Every kept delegation by asset ("0.0.0" = HBAR): ERC-8478 binds one asset per delegation. */
+  delegations?: Record<string, KeptDelegation>;
+}
+
+export interface KeptDelegation {
+  value: { message: Record<string, string>; signature: `0x${string}` };
+  validUntil: string;
+  checkedAt: string;
+  /** "<caip2>@<block>" reads the check was made at. */
+  readAt: string[];
 }

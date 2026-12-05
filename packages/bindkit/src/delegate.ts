@@ -10,7 +10,9 @@
  * 4. POST /mint/:id/delegation: paidcheck keeps it only if the strict check reads
  *    verified-delegation
  *
- * The seller then serves the delegation in extra.erc8004.delegation of its 402 answers.
+ * One delegation per asset the name was minted with (ERC-8478 binds one asset). The seller then
+ * serves, in each Hedera entry of its 402 answers, extra = { erc8004: { registry, agentId,
+ * delegation } } for that entry's asset; bindkit writes them all to delegations/<name>.json.
  */
 import { writeFile, mkdir } from "node:fs/promises";
 import { getAddress, isAddressEqual, type Hex } from "viem";
@@ -95,31 +97,47 @@ export async function delegate(o: DelegateOptions): Promise<{ delegation: PayeeD
   }
   if (!ev) throw new Error("the mirror node shows no MetadataSet event that set this agent wallet");
 
-  // 3. sign locally
+  // 3-4. one delegation per asset (ERC-8478 binds a single asset), signed here, checked there
+  const assets: string[] = Array.isArray(job.assets) && job.assets.length ? job.assets : [o.usdcTokenId ?? "0.0.429274"];
   const now = BigInt(Math.floor(Date.now() / 1000));
-  const message = delegationMessage({
-    identity, agentWallet: wallet.address, walletSetAt: ev.block, network: PAYEE_NETWORK, payTo: o.sellerAccountId,
-    asset: o.usdcTokenId ?? "0.0.429274", endpoint: file.services.find((s) => s.name === "x402")?.endpoint ?? job.endpoint,
-    now, seconds: BigInt(Math.round((o.days ?? 30) * 86_400)),
-  });
-  const delegation = await signDelegation(wallet, identity, message);
-  log(`   delegation signed: ${message.payTo} on ${message.network}, origin ${message.origin}, until ${new Date(Number(message.validUntil) * 1000).toISOString()}`);
-
-  // 4. paidcheck checks it like any buyer would, then keeps it
-  let kept: { status: number; body: Record<string, any> } = { status: 0, body: {} };
-  for (let i = 0; i < 6; i++) {
-    kept = await json(`${o.api}/mint/${job.id}/delegation`, {
-      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ delegation }),
+  const extra: Record<string, { erc8004: { registry: string; agentId: string; delegation: PayeeDelegation } }> = {};
+  let last: PayeeDelegation | undefined;
+  for (const asset of assets) {
+    const message = delegationMessage({
+      identity, agentWallet: wallet.address, walletSetAt: ev.block, network: PAYEE_NETWORK, payTo: o.sellerAccountId,
+      asset, endpoint: file.services.find((s) => s.name === "x402")?.endpoint ?? job.endpoint,
+      now, seconds: BigInt(Math.round((o.days ?? 30) * 86_400)),
     });
-    if (kept.status !== 503) break;
-    await sleep(5_000);
+    const delegation = await signDelegation(wallet, identity, message);
+    log(`   delegation for ${assetName(asset)} signed: ${message.payTo} on ${message.network}, origin ${message.origin}, until ${new Date(Number(message.validUntil) * 1000).toISOString()}`);
+    let kept: { status: number; body: Record<string, any> } = { status: 0, body: {} };
+    for (let i = 0; i < 6; i++) {
+      kept = await json(`${o.api}/mint/${job.id}/delegation`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ delegation }),
+      });
+      if (kept.status !== 503) break;
+      await sleep(5_000);
+    }
+    if (kept.status !== 200) throw new Error(`paidcheck refused the ${assetName(asset)} delegation: ${kept.body.error ?? `HTTP ${kept.status}`}`);
+    extra[asset] = { erc8004: { registry: identity.caip10, agentId: agentId.toString(), delegation } };
+    last = delegation;
   }
-  if (kept.status !== 200) throw new Error(`paidcheck refused the delegation: ${kept.body.error ?? `HTTP ${kept.status}`}`);
 
+  // What the seller adds to its 402 answers: per accepts entry, by asset.
   const dir = o.outDir ?? "delegations";
   await mkdir(dir, { recursive: true });
   const out = `${dir}/${o.name}.json`;
-  await writeFile(out, JSON.stringify(delegation, null, 2));
-  log(`   verified-delegation; saved to ${out}. Serve it as extra.erc8004.delegation in your 402 answers.`);
-  return { delegation, file: out };
+  await writeFile(out, JSON.stringify(extra, null, 2));
+  log(`   checked by paidcheck (verified-delegation); saved to ${out}`);
+  log("");
+  log("Last step, on your server: add `extra` to each Hedera entry of your 402 answer, by asset.");
+  for (const asset of assets) log(`  accepts entry with asset ${asset} (${assetName(asset)}): extra = ${out} ["${asset}"]`);
+  log("With @x402/hono, for example:");
+  log(`  import extras from "./${out}" with { type: "json" };`);
+  log(`  accepts: { scheme: "exact", network: "hedera:testnet", payTo: "${o.sellerAccountId}", price: ..., extra: extras["${assets[0]}"] }`);
+  log(`Then check yourself: curl -s -X POST ${o.api}/board -H 'content-type: application/json' -d '{"url":"<your paid URL>"}'`);
+  log(`Renew before ${new Date(Number(last!.message.validUntil) * 1000).toISOString().slice(0, 10)}: bindkit delegate --label <label> --account ${o.sellerAccountId}`);
+  return { delegation: last!, file: out };
 }
+
+const assetName = (a: string) => (a === "0.0.0" ? "HBAR" : a === "0.0.429274" ? "USDC" : a);

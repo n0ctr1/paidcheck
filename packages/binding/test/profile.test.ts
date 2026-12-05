@@ -74,6 +74,16 @@ describe("ENS checks I2-I5", () => {
     expect((await checkEns(input, r)).outcome).toBe("ens-verified");
   });
 
+  it("I5: HBAR (asset 0.0.0) matches the native entry of the payment preference (ENSIP-31: empty target)", async () => {
+    const hbar = { ...input, requirement: { ...req, asset: "0.0.0" }, assetEvm: "0x0000000000000000000000000000000000000000" as Address };
+    expect((await checkEns(hbar, await reads())).checks.I5).toBe("fail");
+    const both = await reads({ paymentPreference: encodePaymentPreference([{ chainId: 296, token: USDC_EVM }, { chainId: 296 }]) });
+    expect((await checkEns(hbar, both)).checks.I5).toBe("pass");
+    expect((await checkEns(input, both)).checks.I5).toBe("pass");
+    const nativeOnly = await reads({ paymentPreference: encodePaymentPreference([{ chainId: 296 }]) });
+    expect((await checkEns(input, nativeOnly)).checks.I5).toBe("fail");
+  });
+
   it("I3: another origin than the name's endpoints contradicts it", async () => {
     const a = await checkEns({ ...input, resourceUrl: "https://impostor.example/x402/weather" }, await reads());
     expect(a.outcome).toBe("ens-mismatch");

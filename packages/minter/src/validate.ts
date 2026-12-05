@@ -17,6 +17,10 @@ export function assertMintInput(x: unknown): asserts x is MintInput {
   if (typeof i.seller.evm !== "string" || !isAddress(i.seller.evm)) throw new MintInputError("seller.evm must be an address");
   if (typeof i.endpoint !== "string" || !/^https:\/\/[^\s]+$/.test(i.endpoint) || i.endpoint.length > 300) throw new MintInputError("endpoint must be an https URL");
   if (typeof i.agentContext !== "string" || i.agentContext.length === 0 || i.agentContext.length > 2000) throw new MintInputError("agentContext must be 1-2000 chars");
+  if (i.assets !== undefined && (!Array.isArray(i.assets) || i.assets.length === 0 || i.assets.length > 4
+    || !i.assets.every((a) => typeof a === "string" && /^0\.0\.\d{1,12}$/.test(a)) || new Set(i.assets).size !== i.assets.length)) {
+    throw new MintInputError("assets must be 1-4 distinct Hedera asset ids (0.0.0 = HBAR, or a token id)");
+  }
   if (typeof i.consent?.expiresAt !== "string" || !/^\d{1,12}$/.test(i.consent.expiresAt) || !isHex(i.consent.signature)) {
     throw new MintInputError("consent must be { expiresAt, signature }");
   }
@@ -35,7 +39,8 @@ export function requoteInput(stored: MintInput, incoming: MintInput, hasChainSte
     && incoming.seller.accountId === stored.seller.accountId
     && isAddressEqual(incoming.seller.evm, stored.seller.evm)
     && incoming.endpoint === stored.endpoint
-    && incoming.agentContext === stored.agentContext;
+    && incoming.agentContext === stored.agentContext
+    && JSON.stringify(incoming.assets ?? null) === JSON.stringify(stored.assets ?? null);
   if (!same) {
     throw new MintInputError("this name already has on-chain steps with different records; keep the same endpoint and context, or use a new label");
   }

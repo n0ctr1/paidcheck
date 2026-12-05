@@ -64,7 +64,9 @@ export function expectedRecords(input: MintInput, agentId: bigint, usdcTokenId: 
       [accountsKey(HEDERA_TESTNET_CHAIN_ID)]: encodeAccounts([input.seller.evm]),
       [accountProofKey(HEDERA_TESTNET_CHAIN_ID, input.seller.evm)]: encodeAccountProof(BigInt(input.consent.expiresAt), input.consent.signature),
       [ACCOUNTS_CHAINS_KEY]: encodeAccountsChains([BigInt(HEDERA_TESTNET_CHAIN_ID)]),
-      [PAYMENT_PREFERENCE_KEY]: encodePaymentPreference([{ chainId: HEDERA_TESTNET_CHAIN_ID, token: entityEvmAddress(usdcTokenId) }]),
+      // ENSIP-31: one entry per asset the seller is paid in; HBAR is the native asset (no target).
+      [PAYMENT_PREFERENCE_KEY]: encodePaymentPreference((input.assets ?? [usdcTokenId]).map((a) =>
+        a === "0.0.0" ? { chainId: HEDERA_TESTNET_CHAIN_ID } : { chainId: HEDERA_TESTNET_CHAIN_ID, token: entityEvmAddress(a) })),
     },
     // "A name others can pay": the name resolves to the seller's account on Hedera's EVM.
     addrs: { [String(HEDERA_COIN_TYPE)]: input.seller.evm },

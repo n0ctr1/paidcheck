@@ -93,6 +93,8 @@ export function publicJob(job: MintJob) {
     failures: job.failures,
     delegation: job.delegation?.value ?? null,
     delegationValidUntil: job.delegation?.validUntil ?? null,
+    delegations: Object.fromEntries(Object.entries(job.delegations ?? {}).map(([a, k]) => [a, k.value])),
+    assets: job.input.assets ?? null,
     txs: Object.fromEntries(Object.entries(job.txs).map(([k, t]) => [k, { chain: t.chain, hash: t.hash, status: t.status }])),
   };
 }
@@ -416,8 +418,12 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
     const body = (await c.req.json().catch(() => null)) as { delegation?: { message?: unknown; signature?: unknown } } | null;
     const d = body?.delegation;
     if (!d || typeof d.message !== "object" || !d.message || typeof d.signature !== "string") return c.json({ error: "body must be { delegation: { message, signature } }" }, 400);
+    // The delegation binds one asset (ERC-8478); it must be one the seller declared at mint.
+    const asset = String((d.message as { asset?: unknown }).asset ?? "");
+    const assets = job.input.assets ?? [ctx.usdcTokenId];
+    if (!assets.includes(asset)) return c.json({ error: `delegation asset ${asset} is not one of this name's assets (${assets.join(", ")})` }, 400);
     const requirement = {
-      scheme: "exact", network: PAYEE_NETWORK, asset: ctx.usdcTokenId, amount: "0", payTo: job.input.seller.accountId,
+      scheme: "exact", network: PAYEE_NETWORK, asset, amount: "0", payTo: job.input.seller.accountId,
       extra: { erc8004: { registry: `eip155:${HEDERA_TESTNET_CHAIN_ID}:${ERC8004_TESTNET.identityRegistry}`, agentId: job.agentId, delegation: d as never } },
     };
     let report;
@@ -431,11 +437,14 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
       return c.json({ error: `delegation not accepted: ${a.outcome}${a.delegationRule ? ` (${a.delegationRule})` : ""}${a.notRead ? ` (not read: ${a.notRead})` : ""}`, erc8478: a }, a.outcome === "not-read" ? 503 : 400);
     }
     const fresh = await ctx.store.get(job.id);
-    fresh!.delegation = {
+    const kept = {
       value: d as { message: Record<string, string>; signature: `0x${string}` },
       validUntil: new Date(Number((d.message as { validUntil: string }).validUntil) * 1000).toISOString(),
       checkedAt: report.checkedAt, readAt: report.readAt.map((x) => `${x.chain}@${x.block}`),
     };
+    fresh!.delegations = { ...(fresh!.delegations ?? {}), [asset]: kept };
+    // `delegation` stays the USDC one (the fixtures serve it), or the only one.
+    if (asset === ctx.usdcTokenId || !fresh!.delegation) fresh!.delegation = kept;
     await ctx.store.save(fresh!);
     return c.json(publicJob(fresh!), 200);
   });

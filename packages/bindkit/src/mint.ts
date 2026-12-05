@@ -27,6 +27,8 @@ export interface MintOptions {
   hederaRpc: string;
   /** Refuse to pay more than this (USD). */
   maxUsd: string;
+  /** Hedera assets the seller is paid in; undefined = read from the endpoint's 402 answer. */
+  assets?: string[];
   recordsChainId?: number;
   log?: (s: string) => void;
 }
@@ -37,6 +39,27 @@ async function getJson(url: string, init?: RequestInit) {
   const res = await fetch(url, init);
   const body = await res.json().catch(() => ({}));
   return { status: res.status, body: body as Record<string, any> };
+}
+
+/**
+ * The assets the seller's endpoint takes on hedera:testnet to this account, from its live 402
+ * answer (header PAYMENT-REQUIRED, or the JSON body). USDC if the endpoint does not answer 402.
+ */
+async function assetsFrom402(endpoint: string, payTo: string, log: (s: string) => void): Promise<string[]> {
+  try {
+    const res = await fetch(endpoint, { signal: AbortSignal.timeout(10_000) });
+    if (res.status === 402) {
+      const h = res.headers.get("payment-required");
+      const pr = (h ? JSON.parse(Buffer.from(h, "base64").toString("utf8")) : await res.json()) as { accepts?: { network?: string; asset?: string; payTo?: string }[] };
+      const found = [...new Set((pr.accepts ?? []).filter((a) => a.network === "hedera:testnet" && a.payTo === payTo && a.asset).map((a) => a.asset!))];
+      if (found.length) return found.slice(0, 4);
+      log(`   ${endpoint} answers 402 but with no hedera:testnet entry paid to ${payTo}`);
+    } else log(`   ${endpoint} answered ${res.status}, not 402`);
+  } catch (e) {
+    log(`   could not read ${endpoint}: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  log("   assuming USDC (0.0.429274); pass --assets hbar,usdc to choose");
+  return ["0.0.429274"];
 }
 
 const TERMINAL = new Set(["done", "refunded", "expired"]);
@@ -71,6 +94,9 @@ export async function mint(o: MintOptions) {
   await assertEcdsaSeller(o.mirrorUrl, o.sellerAccountId, wallet.address);
   log(`1. seller ${o.sellerAccountId} (${wallet.address}) is ECDSA`);
 
+  const assets = o.assets ?? await assetsFrom402(o.endpoint, o.sellerAccountId, log);
+  log(`   paid in: ${assets.map((a) => (a === "0.0.0" ? "HBAR" : a === "0.0.429274" ? "USDC" : a)).join(", ")} (payment-preference and one delegation each)`);
+
   const expiresAt = BigInt(Math.floor(Date.now() / 1000) + 365 * 86_400);
   const signature = await signOwnedAccountConsent(wallet, name, expiresAt, o.recordsChainId ?? 11155111);
   log("2. ENSIP-28 consent signed locally");
@@ -79,7 +105,7 @@ export async function mint(o: MintOptions) {
     method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({
       label: o.label, seller: { accountId: o.sellerAccountId, evm: wallet.address },
-      agentContext: o.agentContext, endpoint: o.endpoint, consent: { expiresAt: expiresAt.toString(), signature },
+      agentContext: o.agentContext, endpoint: o.endpoint, assets, consent: { expiresAt: expiresAt.toString(), signature },
     }),
   });
   if (q.status >= 400) throw new Error(`quote refused: ${JSON.stringify(q.body)}`);

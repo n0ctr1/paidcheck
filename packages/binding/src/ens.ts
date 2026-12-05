@@ -86,6 +86,9 @@ export async function checkEns(input: EnsInput, reads: EnsReads | null): Promise
   return { outcome, name: reads.name, ...(reads.registration ? { registered: true } : {}), checks };
 }
 
+/** Hedera's native asset in x402: asset id "0.0.0" (HBAR, tinybar). */
+export const isNativeAsset = (r: PaymentRequirement) => r.network.startsWith("hedera:") && r.asset === "0.0.0";
+
 async function checkAccounts(input: EnsInput, reads: EnsReads): Promise<CheckState> {
   if (!reads.accounts || reads.accounts === "0x") return "absent";
   let accounts: Address[];
@@ -137,7 +140,11 @@ function checkPreference(input: EnsInput, reads: EnsReads): CheckState {
   const prefs = decodePaymentPreference(reads.paymentPreference);
   if (!prefs) return "absent";
   const chain = payeeChain(input.requirement.network);
+  if (chain === undefined) return "fail";
+  // ENSIP-31: "a native asset has an empty target". On Hedera x402 the native asset (HBAR) is
+  // the asset id 0.0.0.
+  if (isNativeAsset(input.requirement)) return prefs.some((p) => p.chainId === chain && p.token === undefined) ? "pass" : "fail";
   const asset = input.assetEvm;
-  if (chain === undefined || !asset) return "fail";
+  if (!asset) return "fail";
   return prefs.some((p) => p.chainId === chain && p.token !== undefined && sameValue(p.token, asset)) ? "pass" : "fail";
 }
