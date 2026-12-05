@@ -206,7 +206,9 @@ export async function runProbe(ctx: MinterContext, cctx: CheckContext, client: x
   // nothing may be said about the seller.
   if (!r.purchase.tx && signed === 0) {
     r.checks = { P1: "not-run", P2: "not-run", P3: "not-run", P4: "not-run" };
-    r.notes = [...(r.notes ?? []), "paidcheck could not pay (client side); the seller was not tested"];
+    r.notes = [...(r.notes ?? []), r.purchase.status !== undefined
+      ? `the seller answered ${r.purchase.status} before asking for payment; nothing was paid or tested`
+      : "paidcheck could not pay (client side); the seller was not tested"];
     await store.save(r);
     return;
   }
@@ -229,7 +231,7 @@ export async function runProbe(ctx: MinterContext, cctx: CheckContext, client: x
       r.purchase.retryPaid = signed > before;
       r.notes = [...(r.notes ?? []), `retry failed: ${errorMessage(e).slice(0, 200)}`];
     }
-    if (r.purchase.retryPaid) r.notes = [...(r.notes ?? []), "the retry with the same Idempotency-Key was asked to pay again"];
+    if (r.purchase.retryPaid) r.notes = [...(r.notes ?? []), "the retry got a new 402 and signed a new payment; P3 reads whether it settled"];
     await store.save(r);
   }
 

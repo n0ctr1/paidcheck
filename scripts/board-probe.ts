@@ -13,6 +13,7 @@
  *
  *   npx tsx scripts/board-probe.ts            # dry run: lists what would be bought and the cost
  *   npx tsx scripts/board-probe.ts --buy      # buys; run on the API host (one operator)
+ *   ... --only <text>                         # only targets whose URL contains <text> (repeatable)
  */
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -29,6 +30,7 @@ import { HBAR, ProbeStore, probeEntry, runProbe, writeProbeLines, type ProbeReco
 import { loadMinterContext, parseEcdsaKey } from "../packages/api/src/context.js";
 
 const buy = process.argv.includes("--buy");
+const only = process.argv.flatMap((a, i, all) => (all[i - 1] === "--only" ? [a] : []));
 const MAX_HBAR = BigInt(Math.round(Number(process.env.BOARD_PROBE_MAX_HBAR ?? 0.6) * 1e8));
 const MAX_USDC = BigInt(Math.round(Number(process.env.BOARD_PROBE_MAX_USDC ?? 0.01) * 1e6));
 const SKIP = [/^https:\/\/api\.paidcheck\.dev\//, /^https:\/\/shopper-service-xi\.vercel\.app\//];
@@ -47,6 +49,7 @@ const client = x402Client.fromConfig({
 const show = (r: PaymentRequirement) => r.asset === HBAR ? `${formatUnits(BigInt(r.amount ?? 0), 8)} HBAR` : `${formatUnits(BigInt(r.amount ?? 0), 6)} USDC`;
 
 for (const t of board.targets) {
+  if (only.length && !only.some((o) => t.url.includes(o))) continue;
   if (SKIP.some((re) => re.test(t.url))) { console.log(`skip ${t.url}: control row or circular`); continue; }
   let pr;
   try { pr = await fetchTarget402(t); } catch (e) { console.log(`skip ${t.url}: ${errorMessage(e)}`); continue; }
