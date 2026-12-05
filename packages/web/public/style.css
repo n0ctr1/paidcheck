@@ -143,3 +143,9 @@ td.nw { white-space: nowrap; }
 
 #board-table .ok { color: var(--ok); }
 #board-table .bad { color: var(--bad); font-weight: 600; }
+table.board td { vertical-align: top; }
+table.board .sub { display: block; font-size: 12px; color: var(--grey); margin-top: 2px; }
+table.board .svc { white-space: nowrap; }
+table.board .pmarks span { margin-right: 8px; }
+table.board .pmarks span:last-child { margin-right: 0; }
+#board-table pre.addcmd { font: 12.5px/1.5 var(--mono); white-space: pre-wrap; word-break: break-all; margin: 6px 0 0; }

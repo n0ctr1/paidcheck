@@ -149,11 +149,21 @@
 
   // ---- 04: payee board ----
   /** paidcheck's own purchase from the seller: P1-P4, the verdict on HCS. */
-  function probeCell(p) {
-    if (!p) return el("span", { class: "dim" }, "not bought");
-    const mark = (k) => el("span", { class: p.checks[k] === "pass" ? "ok" : p.checks[k] === "fail" ? "bad" : "dim", title: `${k}: ${p.checks[k]}` }, `${k} ${p.checks[k] === "pass" ? "✓" : p.checks[k] === "fail" ? "✗" : "–"}`);
-    return [["P1", "P2", "P3", "P4"].map((k) => [mark(k), " "]), p.hcsRef ? topicRef(p.hcsRef) : ""];
+  function probeCell(r) {
+    const p = r.probe;
+    if (!p) {
+      const why = r.source === "paidcheck itself" ? "—" : !r.entries.some((e) => e.network === "hedera:testnet") ? "mainnet only" : /shopper-service/.test(r.url) ? "skipped: circular" : "not bought yet";
+      return el("span", { class: "dim" }, why);
+    }
+    const sign = (v) => (v === "pass" ? "✓" : v === "fail" ? "✗" : "–");
+    return [
+      el("span", { class: "pmarks" }, ["P1", "P2", "P3", "P4"].map((k) =>
+        el("span", { class: p.checks[k] === "pass" ? "ok" : p.checks[k] === "fail" ? "bad" : "dim", title: `${k}: ${p.checks[k]}` }, `${k}${sign(p.checks[k])}`))),
+      p.hcsRef ? el("span", { class: "sub" }, "verdict ", topicRef(p.hcsRef)) : "",
+    ];
   }
+
+  // ---- 04: payee board ----
   function renderBoard(b) {
     const box = $("board-table");
     if (!b || !Array.isArray(b.results)) return box.replaceChildren(el("p", { class: "wait" }, "could not read the board"));
@@ -163,32 +173,39 @@
     $("board-totals").replaceChildren(
       t(`${m.bound} / ${m.payees}`, "payees bound to an identity"),
       t(m.bindable, "payees that could be bound"),
-      t(m.idempotent, "declare Idempotency-Key"),
+      t(m.idempotent, "services that declare Idempotency-Key"),
       t(m.services, "services read"));
     const asset = (a) => (a === "0.0.0" ? "HBAR" : a === "0.0.429274" || a === "0.0.456858" ? "USDC" : a);
     const amount = (e) => (e.amount == null ? "" : e.asset === "0.0.0" ? `${trim(String(Number(e.amount) / 1e8))} HBAR` : `${trim(String(Number(e.amount) / 1e6))} ${asset(e.asset)}`);
     const scan = (net) => (net === "hedera:mainnet" ? "https://hashscan.io/mainnet" : HASHSCAN);
-    const rows = [];
-    for (const r of b.results) {
-      if (r.error) {
-        rows.push(el("tr", {}, el("td", {}, r.host), el("td", { colspan: "6", class: "dim" }, `not read: ${r.error}`)));
-        continue;
-      }
-      r.entries.forEach((e, i) => rows.push(el("tr", {},
-        el("td", {}, i === 0 ? [link(r.url, r.host), r.source === "paidcheck itself" ? [" ", el("span", { class: "tag fixture" }, "control")] : ""] : ""),
-        el("td", { class: "nw" }, `${e.network.replace("hedera:", "")} · ${amount(e)}`),
-        el("td", {}, link(`${scan(e.network)}/account/${e.payTo}`, e.payTo)),
-        el("td", {}, el("span", { class: `tag ${e.tier === "bound" ? "real" : "fixture"}` }, e.tier), " ", el("span", { class: "dim" }, e.ens ?? e.outcomes.erc8478)),
-        el("td", {}, e.bindable ? "yes" : e.bindable === false ? "no" : "?"),
-        el("td", {}, e.idempotency ? "yes" : "no"),
-        el("td", { class: "nw" }, i === 0 ? probeCell(r.probe) : ""))));
-    }
+    const net = (e) => e.network.replace("hedera:", "");
+    const path = (u) => { const x = new URL(u); const s = x.pathname + (x.search ? "?…" : ""); return s.length > 34 ? `${s.slice(0, 33)}…` : s; };
+    // One row per service: the entry paidcheck would pay (the first testnet one), the rest summed up.
+    const ordered = [...b.results].sort((x, y) => Number(y.source === "paidcheck itself") - Number(x.source === "paidcheck itself"));
+    const rows = ordered.map((r) => {
+      const name = el("td", { class: "svc" }, link(r.url, r.host), el("span", { class: "sub" }, path(r.url), r.source === "paidcheck itself" ? [" ", el("span", { class: "tag fixture" }, "control")] : ""));
+      if (r.error) return el("tr", {}, name, el("td", { colspan: "6", class: "dim" }, `not read: ${r.error}`));
+      const e = r.entries.find((x) => x.network === "hedera:testnet") ?? r.entries[0];
+      const rest = r.entries.filter((x) => x !== e);
+      const tiers = [...new Set(r.entries.map((x) => x.tier))];
+      return el("tr", {},
+        name,
+        el("td", { class: "nw" }, `${net(e)} · ${amount(e)}`,
+          rest.length ? el("span", { class: "sub", title: rest.map((x) => `${net(x)} ${amount(x)} to ${x.payTo}`).join("\n") }, `+${rest.length} more (${[...new Set(rest.map(net))].join(", ")})`) : ""),
+        el("td", { class: "nw" }, link(`${scan(e.network)}/account/${e.payTo}`, e.payTo)),
+        el("td", { class: "nw" }, tiers.map((tier) => el("span", { class: `tag ${tier === "bound" ? "real" : "fixture"}`, title: JSON.stringify(e.outcomes) }, tier)),
+          e.ens ? el("span", { class: "sub" }, e.ens) : ""),
+        el("td", {}, r.entries.every((x) => x.bindable) ? "yes" : r.entries.some((x) => x.bindable) ? "some" : "no"),
+        el("td", {}, r.entries.some((x) => x.idempotency) ? "yes" : "no"),
+        el("td", { class: "nw" }, probeCell(r)));
+    });
     const last = b.results.map((r) => r.checkedAt).sort().pop();
-    box.replaceChildren(el("table", {},
-      el("tr", {}, el("th", {}, "Service"), el("th", {}, "Network · price"), el("th", {}, "payTo"), el("th", {}, "Tier"), el("th", {}, "Bindable"), el("th", {}, "Idempotency-Key"), el("th", {}, "After payment (P1–P4)")),
+    box.replaceChildren(el("table", { class: "board" },
+      el("tr", {}, el("th", {}, "Service"), el("th", {}, "Network · price"), el("th", {}, "payTo"), el("th", {}, "Tier"),
+        el("th", {}, "Bindable"), el("th", { title: "the 402 declares Idempotency-Key" }, "Retry key"), el("th", {}, "After payment")),
       rows),
-      el("p", { class: "more" }, `Last read ${last ? new Date(last).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : ""}. Add your endpoint: `,
-        el("code", {}, `curl -X POST ${API}/board -H 'content-type: application/json' -d '{"url":"https://…"}'`)));
+      el("p", { class: "more" }, `Read ${last ? new Date(last).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : ""}. Add your endpoint:`),
+      el("pre", { class: "addcmd" }, `curl -X POST ${API}/board -H 'content-type: application/json' \\\n  -d '{"url":"https://your-service/paid-route"}'`));
   }
 
   // ---- 05: book ----
