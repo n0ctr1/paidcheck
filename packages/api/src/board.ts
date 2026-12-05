@@ -77,7 +77,8 @@ const SEED: Omit<BoardTarget, "addedAt">[] = [
 ];
 
 const MAX_TARGETS = 200;
-const TIMEOUT_MS = 10_000;
+/** How long a seller may take to answer with its 402 (some free tiers wake up slowly). */
+const TIMEOUT_MS = Number(process.env.BOARD_FETCH_TIMEOUT_SECONDS ?? 10) * 1000;
 
 /** The 402 answer of a target: GET or POST, at most two redirects, each hop public https. */
 export async function fetchTarget402(t: Pick<BoardTarget, "url" | "method" | "body">) {
