@@ -80,13 +80,17 @@ TypeScript buyers can use the SDK instead (`packages/sdk`, `withPaidcheck(client
 
 ## Get an identity (for sellers)
 
-One x402 payment (gas plus a fixed margin) gives a seller agent `<label>.paidcheck.eth` with ENSIP-25/26/28/31 records, an ERC-8004 registration on Hedera testnet and an EIP-712 payee delegation for its `0.0.x` account. Keys stay with the seller; the CLI signs locally:
+One x402 payment (gas plus a $0.50 margin, in testnet USDC) gives a seller agent `<label>.paidcheck.eth` with ENSIP-5/25/26/28/31 records and a Hedera address record, an ERC-8004 registration on Hedera testnet, and an ERC-8478 payee delegation for its `0.0.x` account, one per asset it is paid in (HBAR, USDC). Keys stay with the seller; the CLI signs locally.
+
+Needs: a Hedera testnet ECDSA account with an EVM alias (the payTo of your endpoint), about $1 of testnet USDC on it (associate token 0.0.429274 explicitly before using the Circle faucet), Node 22.
 
 ```sh
-npm run bindkit -- mint --label myagent --endpoint https://myagent.example/x402 --account 0.0.1234567
+git clone https://github.com/n0ctr1/paidcheck.git && cd paidcheck && npm ci
+export SELLER_PRIVATE_KEY=0x...
+npm run bindkit -- mint --label myagent --endpoint https://myagent.example/paid-route --account 0.0.1234567
 ```
 
-Requires a Hedera ECDSA account with an EVM alias.
+The assets are read from your endpoint's 402 answer (`--assets hbar,usdc` to override). bindkit ends by writing `delegations/<name>.json`, keyed by asset: put `extras["<asset>"]` as `extra` in the matching Hedera entry of your 402 answer, or buyers will still read you as unbound. Then `POST https://api.paidcheck.dev/board` with `{"url": "<your paid URL>"}` to see it bound. `npm run bindkit -- --help` lists every option.
 
 ## Links
 

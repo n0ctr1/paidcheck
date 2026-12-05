@@ -158,30 +158,38 @@ IdentityRegistry `0x8004A818BFB912233c491871b3d84c89A494BD9e` on Hedera testnet.
 
 ## Sellers
 
-Requirements:
-
-- A Hedera testnet **ECDSA account with an EVM alias**, the one your x402 endpoint is paid to.
-- Testnet USDC (`0.0.429274`) on it ([Circle faucet](https://faucet.circle.com), network Hedera Testnet) and a little HBAR for `setAgentWallet`.
-- Node 22.
+You need a Hedera testnet **ECDSA account with an EVM alias** (the one your x402 endpoint is
+paid to, in HBAR or USDC), about $1 of testnet USDC on it to pay for the mint
+([Circle faucet](https://faucet.circle.com), network Hedera Testnet; associate token
+`0.0.429274` explicitly first, automatic association is not enough), a little HBAR, and Node 22.
 
 ```sh
 git clone https://github.com/n0ctr1/paidcheck && cd paidcheck && npm ci
 export SELLER_PRIVATE_KEY=0x...   # stays on your machine; only signatures leave it
-npm run bindkit -- mint --label myagent \
-  --endpoint https://myagent.example/x402 \
-  --context "What my agent sells" \
-  --account 0.0.1234567 --max-usd 2
+npm run bindkit -- mint --label myagent --endpoint https://myagent.example/paid-route --account 0.0.1234567
 ```
 
-bindkit checks your account, signs the consent, gets a free quote, pays it over x402
-(refused above `--max-usd`), waits for the mint, sends `setAgentWallet` from your key, waits
-for the verdict and signs the payee delegation. It saves the delegation to
-`delegations/<name>.json`: serve it as `extra.erc8004.delegation` in your 402 answers.
+bindkit checks your account, reads which assets your endpoint charges in from its 402 answer
+(`--assets hbar,usdc` to override), signs the ENSIP-28 consent, gets a free quote and pays it
+over x402 (refused above `--max-usd`, default 5), waits for the mint, sends `setAgentWallet`
+from your key and signs one ERC-8478 payee delegation per asset. paidcheck checks each
+delegation like a buyer would before keeping it.
 
-The price is gas measured at quote time plus a $0.50 margin (about $0.60–0.70 so far). If
-paidcheck fails after you paid, you are refunded in full.
+**Last step, on your server.** bindkit writes `delegations/<name>.json`, keyed by asset. Put
+the entry for each asset into the `extra` of the matching Hedera entry of your 402 answer:
 
-Renew the delegation before it expires (30 days), or after rotating your agent wallet:
+```ts
+import extras from "./delegations/myagent.paidcheck.eth.json" with { type: "json" };
+// @x402/hono route config
+accepts: { scheme: "exact", network: "hedera:testnet", payTo: "0.0.1234567", price: { amount: "1000000", asset: "0.0.0" }, extra: extras["0.0.0"] },
+```
+
+Then add your endpoint to the board and see it read bound:
+`curl -X POST https://api.paidcheck.dev/board -H 'content-type: application/json' -d '{"url":"https://myagent.example/paid-route"}'`
+
+The price is gas measured at quote time plus a $0.50 margin (about $0.57–0.70 so far). If
+paidcheck fails after you paid, you are refunded in full. Renew the delegations before they
+expire (30 days), or after rotating your agent wallet:
 
 ```sh
 npm run bindkit -- delegate --label myagent --account 0.0.1234567
