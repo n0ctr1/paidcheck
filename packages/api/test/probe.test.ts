@@ -38,3 +38,17 @@ describe("probe", () => {
     expect(evaluatePayment({ ...base, purchase: p, since: null }).P3).toBe("not-read");
   });
 });
+
+describe("probe of an HBAR seller", () => {
+  const tx = (id: string, op: number, seller: number): MirrorTx => ({
+    transaction_id: id, result: "SUCCESS", consensus_timestamp: "1.0",
+    transfers: [{ account: "0.0.7162784", amount: -30_000 }, { account: "0.0.98", amount: 30_000 }, { account: "0.0.10", amount: op }, { account: "0.0.20", amount: seller }],
+  });
+  it("reads HBAR moves (fees paid by the facilitator do not count)", () => {
+    const one = tx("0.0.7162784-1-1", -1_000_000, 1_000_000);
+    expect(evaluatePayment({ operator: "0.0.10", payTo: "0.0.20", token: "0.0.0", amount: 1_000_000n, purchase: one, since: [one] }))
+      .toEqual({ P1: "pass", P3: "pass", P4: "pass" });
+    const two = tx("0.0.7162784-2-2", -1_000_000, 1_000_000);
+    expect(evaluatePayment({ operator: "0.0.10", payTo: "0.0.20", token: "0.0.0", amount: 1_000_000n, purchase: one, since: [one, two] }).P3).toBe("fail");
+  });
+});

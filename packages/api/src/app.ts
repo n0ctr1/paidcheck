@@ -142,7 +142,7 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
   const sweep = async () => {
     for (const job of await ctx.store.list()) if (ACTIVE.has(job.status)) kick(job.id);
     for (const r of await probes.all()) {
-      if (r.payment.settledTx && (!r.revenueDone || (r.purchase?.tx && !r.costDone) || (r.purchase?.retryTx && !r.hcs[`probe:${r.id}:retry`]?.sequence))) {
+      if ((r.payment.settledTx || r.for === "board") && (!r.revenueDone && !!r.payment.settledTx || (r.purchase?.tx && !r.costDone) || (r.purchase?.retryTx && !r.hcs[`probe:${r.id}:retry`]?.sequence))) {
         await writeProbeLines(ctx, probes, r).catch((e) => console.error(`probe ${r.id}: ${errorMessage(e)}`));
       }
     }
@@ -448,6 +448,7 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
   mountBoard(app, getCheckCtx, {
     file: opts.boardFile ?? process.env.BOARD_FILE?.trim() ?? "data/board.json",
     scan: opts.boardScan ?? false,
+    probes,
   });
 
   /** Runs between verify and settle: records which payment this is, does no work. */

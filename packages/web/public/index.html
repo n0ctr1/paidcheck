@@ -76,7 +76,7 @@ await pay(url) <span class="dim">// mismatch: never signed</span></pre>
 
   <div class="sec wide grid" id="board">
     <div class="num">04</div>
-    <div class="ttl">Hedera x402 payees<small>Live sellers that take payment on Hedera, read with the same checks as /check, free, every 30 min. Unbound means no public identity vouches for the payee, not that the seller is dishonest. Bindable: the payee account could sign a delegation, one <a href="/llms.txt">/mint</a> away from bound.</small></div>
+    <div class="ttl">Hedera x402 payees<small>Live sellers that take payment on Hedera, read with the same checks as /check, free, every 30 min. Unbound means no public identity vouches for the payee, not that the seller is dishonest. Bindable: the payee account could sign a delegation, one <a href="/llms.txt">/mint</a> away from bound. After payment: paidcheck bought once with its own account and retried with the same Idempotency-Key (P3 ✗ = the retry was charged again).</small></div>
     <div class="body"><div class="totals" id="board-totals"></div><div class="scroll" id="board-table"><p class="wait">reading…</p></div></div>
   </div>
 

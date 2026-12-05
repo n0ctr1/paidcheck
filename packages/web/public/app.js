@@ -148,6 +148,12 @@
   }
 
   // ---- 04: payee board ----
+  /** paidcheck's own purchase from the seller: P1-P4, the verdict on HCS. */
+  function probeCell(p) {
+    if (!p) return el("span", { class: "dim" }, "not bought");
+    const mark = (k) => el("span", { class: p.checks[k] === "pass" ? "ok" : p.checks[k] === "fail" ? "bad" : "dim", title: `${k}: ${p.checks[k]}` }, `${k} ${p.checks[k] === "pass" ? "✓" : p.checks[k] === "fail" ? "✗" : "–"}`);
+    return [["P1", "P2", "P3", "P4"].map((k) => [mark(k), " "]), p.hcsRef ? topicRef(p.hcsRef) : ""];
+  }
   function renderBoard(b) {
     const box = $("board-table");
     if (!b || !Array.isArray(b.results)) return box.replaceChildren(el("p", { class: "wait" }, "could not read the board"));
@@ -157,7 +163,7 @@
     $("board-totals").replaceChildren(
       t(`${m.bound} / ${m.payees}`, "payees bound to an identity"),
       t(m.bindable, "payees that could be bound"),
-      t(m.idempotent, "services safe to retry"),
+      t(m.idempotent, "declare Idempotency-Key"),
       t(m.services, "services read"));
     const asset = (a) => (a === "0.0.0" ? "HBAR" : a === "0.0.429274" || a === "0.0.456858" ? "USDC" : a);
     const amount = (e) => (e.amount == null ? "" : e.asset === "0.0.0" ? `${trim(String(Number(e.amount) / 1e8))} HBAR` : `${trim(String(Number(e.amount) / 1e6))} ${asset(e.asset)}`);
@@ -165,7 +171,7 @@
     const rows = [];
     for (const r of b.results) {
       if (r.error) {
-        rows.push(el("tr", {}, el("td", {}, r.host), el("td", { colspan: "5", class: "dim" }, `not read: ${r.error}`)));
+        rows.push(el("tr", {}, el("td", {}, r.host), el("td", { colspan: "6", class: "dim" }, `not read: ${r.error}`)));
         continue;
       }
       r.entries.forEach((e, i) => rows.push(el("tr", {},
@@ -174,11 +180,12 @@
         el("td", {}, link(`${scan(e.network)}/account/${e.payTo}`, e.payTo)),
         el("td", {}, el("span", { class: `tag ${e.tier === "bound" ? "real" : "fixture"}` }, e.tier), " ", el("span", { class: "dim" }, e.ens ?? e.outcomes.erc8478)),
         el("td", {}, e.bindable ? "yes" : e.bindable === false ? "no" : "?"),
-        el("td", {}, e.idempotency ? "yes" : "no"))));
+        el("td", {}, e.idempotency ? "yes" : "no"),
+        el("td", { class: "nw" }, i === 0 ? probeCell(r.probe) : ""))));
     }
     const last = b.results.map((r) => r.checkedAt).sort().pop();
     box.replaceChildren(el("table", {},
-      el("tr", {}, el("th", {}, "Service"), el("th", {}, "Network · price"), el("th", {}, "payTo"), el("th", {}, "Tier"), el("th", {}, "Bindable"), el("th", {}, "Retry-safe")),
+      el("tr", {}, el("th", {}, "Service"), el("th", {}, "Network · price"), el("th", {}, "payTo"), el("th", {}, "Tier"), el("th", {}, "Bindable"), el("th", {}, "Idempotency-Key"), el("th", {}, "After payment (P1–P4)")),
       rows),
       el("p", { class: "more" }, `Last read ${last ? new Date(last).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : ""}. Add your endpoint: `,
         el("code", {}, `curl -X POST ${API}/board -H 'content-type: application/json' -d '{"url":"https://…"}'`)));

@@ -87,6 +87,10 @@ export interface ProbeEntry {
   resource: string;
   payTo: string;
   amount: string;
+  /** Asset of amount when not USDC: "0.0.0" = HBAR in tinybar. */
+  asset?: string;
+  /** Who ordered the probe when no buyer paid for it: "board" = paidcheck's own payee board. */
+  for?: string;
   p: { P1: ProbeResult; P2: ProbeResult; P3: ProbeResult; P4: ProbeResult };
   /** Milliseconds from the paid request to the seller's answer. */
   ms?: number;

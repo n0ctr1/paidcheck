@@ -32,8 +32,8 @@ import type { Context, MiddlewareHandler } from "hono";
 import type { x402Client } from "@x402/core/client";
 import { decodePaymentResponseHeader } from "@x402/core/http";
 import { wrapFetchWithPayment } from "@x402/fetch";
-import { formatUnits, submitOnce, type LedgerEntry, type ProbeEntry, type ProbeResult, type SubmitIntent } from "@paidcheck/ledger";
-import { errorMessage, mirrorTxId, paymentTag, type MinterContext } from "@paidcheck/minter";
+import { formatUnits, submitOnce, toUsd, type LedgerEntry, type ProbeEntry, type ProbeResult, type SubmitIntent } from "@paidcheck/ledger";
+import { currentPrices, errorMessage, mirrorTxId, paymentTag, type MinterContext } from "@paidcheck/minter";
 import { checkRequirement, fetchPaymentRequired, type CheckContext, type CheckReport } from "@paidcheck/readers";
 import type { PaymentRequirement } from "@paidcheck/binding";
 import { CHECK_PRICE_ATOMIC } from "./check.js";
@@ -60,6 +60,10 @@ export interface ProbeRecord {
   checks?: ProbeChecks;
   /** Buy from an unbound payee too (the buyer's policy, as in the SDK); mismatch is never bought. */
   unbound?: "allow";
+  /** How to request the resource, when not a plain GET. */
+  request?: { method: "POST"; body: string };
+  /** Who ordered it when no buyer paid: "board" (paidcheck's own payee board). */
+  for?: "board";
   notes?: string[];
   hcs: Record<string, SubmitIntent>;
   ref?: string;
@@ -84,7 +88,16 @@ export class ProbeStore {
 
 /** One token transfer as the mirror node lists it. */
 export interface TokenMove { token_id: string; account: string; amount: number }
-export interface MirrorTx { transaction_id: string; result: string; consensus_timestamp: string; token_transfers?: TokenMove[] }
+export interface MirrorTx {
+  transaction_id: string; result: string; consensus_timestamp: string; token_transfers?: TokenMove[];
+  /** HBAR moves, tinybar (includes network fees of the payer, which is the facilitator in x402). */
+  transfers?: { account: string; amount: number }[];
+}
+
+/** HBAR on Hedera x402 is asset "0.0.0" (tinybar). */
+export const HBAR = "0.0.0";
+const movesOf = (t: MirrorTx, token: string): { account: string; amount: number }[] =>
+  token === HBAR ? (t.transfers ?? []) : (t.token_transfers ?? []).filter((m) => m.token_id === token);
 
 /**
  * P1, P3, P4 from mirror node data (pure, tested).
@@ -95,7 +108,7 @@ export function evaluatePayment(p: {
   operator: string; payTo: string; token: string; amount: bigint; purchase: MirrorTx | null; since: MirrorTx[] | null;
 }): Pick<ProbeChecks, "P1" | "P3" | "P4"> {
   if (!p.purchase || p.purchase.result !== "SUCCESS") return { P1: "not-read", P3: "not-read", P4: "not-read" };
-  const moves = (p.purchase.token_transfers ?? []).filter((t) => t.token_id === p.token);
+  const moves = movesOf(p.purchase, p.token);
   const debit = moves.filter((t) => t.account === p.operator).reduce((a, t) => a + BigInt(t.amount), 0n);
   const credit = moves.filter((t) => t.account === p.payTo).reduce((a, t) => a + BigInt(t.amount), 0n);
   const P1: ProbeResult = debit === -p.amount ? "pass" : "fail";
@@ -111,8 +124,8 @@ export function evaluatePayment(p: {
 /** Successful token payments from operator to payTo among `txs`. */
 export function paymentsTo(txs: MirrorTx[], token: string, operator: string, payTo: string): MirrorTx[] {
   return txs.filter((t) => t.result === "SUCCESS"
-    && (t.token_transfers ?? []).some((m) => m.token_id === token && m.account === operator && m.amount < 0)
-    && (t.token_transfers ?? []).some((m) => m.token_id === token && m.account === payTo && m.amount > 0));
+    && movesOf(t, token).some((m) => m.account === operator && m.amount < 0)
+    && movesOf(t, token).some((m) => m.account === payTo && m.amount > 0));
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -138,6 +151,13 @@ export async function probeTarget(url: string, usdc: string): Promise<{ resource
   if (BigInt(requirement.amount ?? 0) > PROBE_MAX_ATOMIC) throw new Error(`the seller asks ${formatUnits(BigInt(requirement.amount ?? 0), 6)} USDC, over the probe limit of ${formatUnits(PROBE_MAX_ATOMIC, 6)}`);
   return { resourceUrl: pr.resourceUrl, requirement };
 }
+
+const requestInit = (r: ProbeRecord, idemKey: string): RequestInit => ({
+  method: r.request?.method ?? "GET",
+  headers: { "Idempotency-Key": idemKey, ...(r.request ? { "content-type": "application/json" } : {}) },
+  ...(r.request ? { body: r.request.body } : {}),
+  signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+});
 
 /** Buys once, retries once with the same Idempotency-Key, reads the mirror node. Mutates and saves the record. */
 export async function runProbe(ctx: MinterContext, cctx: CheckContext, client: x402Client, store: ProbeStore, r: ProbeRecord) {
@@ -168,7 +188,7 @@ export async function runProbe(ctx: MinterContext, cctx: CheckContext, client: x
   r.purchase = {};
   if (r.report.tier === "unbound") r.notes = ["payee unbound: bought on request (unbound=allow); P4 checks the payTo of the 402, which no identity vouches for"];
   try {
-    const res = await pay(r.url ?? r.resourceUrl, { headers: { "Idempotency-Key": idemKey }, signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
+    const res = await pay(r.url ?? r.resourceUrl, requestInit(r, idemKey));
     r.purchase.status = res.status;
     r.purchase.ms = Date.now() - t0;
     const h = res.headers.get("PAYMENT-RESPONSE") ?? res.headers.get("X-PAYMENT-RESPONSE");
@@ -187,7 +207,7 @@ export async function runProbe(ctx: MinterContext, cctx: CheckContext, client: x
   if (r.purchase.tx) {
     const before = signed;
     try {
-      const again = await pay(r.url ?? r.resourceUrl, { headers: { "Idempotency-Key": idemKey }, signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
+      const again = await pay(r.url ?? r.resourceUrl, requestInit(r, idemKey));
       r.purchase.retryStatus = again.status;
       r.purchase.retryPaid = signed > before;
       r.purchase.retryReplayed = again.headers.get("Idempotent-Replayed") === "true";
@@ -211,12 +231,12 @@ export async function runProbe(ctx: MinterContext, cctx: CheckContext, client: x
   }
   r.checks = {
     P2,
-    ...evaluatePayment({ operator: ctx.operatorAccountId, payTo: req.payTo, token: ctx.usdcTokenId, amount: BigInt(req.amount ?? 0), purchase, since }),
+    ...evaluatePayment({ operator: ctx.operatorAccountId, payTo: req.payTo, token: req.asset, amount: BigInt(req.amount ?? 0), purchase, since }),
   };
   // A retry that was charged is a second purchase: keep its transaction for the ledger.
   if (since && r.purchase.tx) {
     const first = mirrorTxId(r.purchase.tx);
-    const extra = paymentsTo(since, ctx.usdcTokenId, ctx.operatorAccountId, req.payTo).filter((t) => t.transaction_id !== first);
+    const extra = paymentsTo(since, req.asset, ctx.operatorAccountId, req.payTo).filter((t) => t.transaction_id !== first);
     if (extra[0]) r.purchase.retryTx = extra[0].transaction_id.replace(/^(\d+\.\d+\.\d+)-(\d+)-(\d+)$/, "$1@$2.$3");
   }
   if (!r.purchase.tx) r.notes = [...(r.notes ?? []), "no settlement reported by the seller"];
@@ -226,7 +246,7 @@ export async function runProbe(ctx: MinterContext, cctx: CheckContext, client: x
 export function probeEntry(r: ProbeRecord, k: string): ProbeEntry {
   return {
     v: 1, k, t: "probe", tier: r.report?.tier ?? "not-read", resource: r.resourceUrl.slice(0, 200), payTo: r.requirement.payTo,
-    amount: r.requirement.amount ?? "0", p: r.checks ?? { P1: "not-read", P2: "not-read", P3: "not-read", P4: "not-read" },
+    amount: r.requirement.amount ?? "0", ...(r.requirement.asset === HBAR ? { asset: HBAR } : {}), ...(r.for ? { for: r.for } : {}), p: r.checks ?? { P1: "not-read", P2: "not-read", P3: "not-read", P4: "not-read" },
     ms: r.purchase?.ms, buy: r.purchase?.tx, ref: r.payment.settledTx ?? r.payment.txId ?? "unknown",
   };
 }
@@ -270,27 +290,31 @@ async function writeProbeLinesOnce(ctx: MinterContext, store: ProbeStore, r: Pro
     await store.save(r);
   }
   if (!r.costDone && r.purchase?.tx) {
-    const amount = formatUnits(BigInt(r.requirement.amount ?? 0), 6);
-    // Buying from paidcheck's own test seller is test traffic, not a real input cost.
-    const tag = ctx.fixturePayers.has(r.requirement.payTo) ? "fixture" : "operational";
-    const line: LedgerEntry = {
-      v: 1, k: `probe:${r.id}:purchase`, t: "cost", tag, item: "probe.purchase",
-      amt: amount, unit: "USDC", usd: amount, ref: r.purchase.tx, from: r.requirement.payTo,
-    };
+    const line = await purchaseLine(ctx, r, "purchase", r.purchase.tx);
     await submitOnce(ctx.hcs, ctx.topics.ledger, line, r.hcs[line.k], save(line.k));
     r.costDone = true;
     await store.save(r);
   }
   // The retry charged a second time (P3 fail): that payment is a cost too.
   if (r.purchase?.retryTx && !r.hcs[`probe:${r.id}:retry`]?.sequence) {
-    const amount = formatUnits(BigInt(r.requirement.amount ?? 0), 6);
-    const tag = ctx.fixturePayers.has(r.requirement.payTo) ? "fixture" : "operational";
-    const line: LedgerEntry = {
-      v: 1, k: `probe:${r.id}:retry`, t: "cost", tag, item: "probe.retry",
-      amt: amount, unit: "USDC", usd: amount, ref: r.purchase.retryTx, from: r.requirement.payTo,
-    };
+    const line = await purchaseLine(ctx, r, "retry", r.purchase.retryTx);
     await submitOnce(ctx.hcs, ctx.topics.ledger, line, r.hcs[line.k], save(line.k));
   }
+}
+
+/** Cost line of one purchase from the seller: USDC at face value, HBAR at the current rate. */
+async function purchaseLine(ctx: MinterContext, r: ProbeRecord, what: "purchase" | "retry", tx: string): Promise<LedgerEntry> {
+  const atomic = BigInt(r.requirement.amount ?? 0);
+  // Buying from paidcheck's own test seller is test traffic, not a real input cost.
+  const tag = ctx.fixturePayers.has(r.requirement.payTo) ? ("fixture" as const) : ("operational" as const);
+  const item = `${r.for === "board" ? "board" : "probe"}.${what}`;
+  const base = { v: 1 as const, k: `probe:${r.id}:${what}`, t: "cost" as const, tag, item, ref: tx, from: r.requirement.payTo };
+  if (r.requirement.asset === HBAR) {
+    const px = (await currentPrices(ctx)).hbar;
+    return { ...base, amt: formatUnits(atomic, 8), unit: "HBAR", usd: toUsd(atomic, 8, px.usd), px };
+  }
+  const amount = formatUnits(atomic, 6);
+  return { ...base, amt: amount, unit: "USDC", usd: amount };
 }
 
 export function publicProbe(r: ProbeRecord) {

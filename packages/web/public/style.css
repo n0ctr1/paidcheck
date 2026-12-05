@@ -140,3 +140,6 @@ td.nw { white-space: nowrap; }
 /* Large screens: scale the whole layout rather than stretching lines of text. */
 @media (min-width: 1800px) { html { zoom: 1.2; } }
 @media (min-width: 2400px) { html { zoom: 1.5; } }
+
+#board-table .ok { color: var(--ok); }
+#board-table .bad { color: var(--bad); font-weight: 600; }

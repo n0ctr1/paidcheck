@@ -24,6 +24,7 @@ import {
 } from "@paidcheck/readers";
 import { errorMessage } from "@paidcheck/minter";
 import { RateLimiter, clientIp, rateLimit } from "./ratelimit.js";
+import type { ProbeStore } from "./probe.js";
 
 export interface BoardTarget {
   url: string;
@@ -152,7 +153,7 @@ export function boardSummary(results: BoardResult[]) {
   };
 }
 
-export function mountBoard(app: Hono, getCheckCtx: () => CheckContext, o: { file: string; scan: boolean; everyMs?: number }) {
+export function mountBoard(app: Hono, getCheckCtx: () => CheckContext, o: { file: string; scan: boolean; everyMs?: number; probes?: ProbeStore }) {
   const store = new BoardStore(o.file);
   let running: Promise<void> | null = null;
   let lock: Promise<unknown> = Promise.resolve();
@@ -179,7 +180,18 @@ export function mountBoard(app: Hono, getCheckCtx: () => CheckContext, o: { file
     const f = await store.load();
     const results = f.targets.map((t) => f.results[t.url]).filter((r): r is BoardResult => !!r)
       .sort((a, b) => Number(!!a.error) - Number(!!b.error) || a.host.localeCompare(b.host));
-    return c.json({ summary: boardSummary(results), results, scanning: running !== null });
+    // paidcheck's own purchases for the board (scripts/board-probe.ts): P1-P4 after payment.
+    const bought = (await o.probes?.all().catch(() => []) ?? []).filter((p) => p.for === "board" && p.checks)
+      .sort((a, b) => a.at.localeCompare(b.at));
+    const latest = new Map(bought.map((p) => [p.url ?? p.resourceUrl, p]));
+    const withProbe = results.map((r) => {
+      const p = latest.get(r.url);
+      return p ? { ...r, probe: {
+        at: p.at, checks: p.checks, hcsRef: p.ref ?? null, tx: p.purchase?.tx ?? null, retryTx: p.purchase?.retryTx ?? null,
+        retryReplayed: p.purchase?.retryReplayed ?? false, ms: p.purchase?.ms ?? null, asset: p.requirement.asset, amount: p.requirement.amount ?? null,
+      } } : r;
+    });
+    return c.json({ summary: boardSummary(results), results: withProbe, scanning: running !== null });
   });
 
   /** Free: add an x402 endpoint that takes payment on Hedera; it is checked at once. */
