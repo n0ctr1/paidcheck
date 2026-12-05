@@ -43,6 +43,20 @@ own test traffic, tagged `fixture` on the ledger and never counted as revenue.
 Run 2 and 3 yourself with any funded Hedera testnet account: `npx tsx scripts/demo-buyer.ts`
 (see [Buyers](#buyers)).
 
+**Discovery through ENS.** `npx tsx scripts/discover.ts` starts from the name `paidcheck.eth`
+and nothing else: its `agent-endpoint[mcp]` gives the MCP server, whose `list_agents` gives the
+agents; each agent's name gives its endpoint (`agent-endpoint[web]`), the account that should
+be paid (the Hedera address record), its profile and `paidcheck:bound`; the buyer SDK then asks
+`/check` (the API from `agent-endpoint[web]` of `paidcheck.eth`) and pays only a bound payee.
+No URL is configured anywhere.
+
+**Payee board.** https://paidcheck.dev lists the x402 sellers live on Hedera (the ones
+announced in the hackathon's Hedera channel, plus any endpoint added with `POST /board`),
+read every 30 minutes with the same checks as `/check`. paidcheck also buys from each one
+with its own account (`scripts/board-probe.ts`, a per-purchase limit as its policy for
+unbound payees) and shows P1-P4 after payment; those purchases are its own input costs on the
+ledger (`board.purchase`).
+
 ## How it works
 
 ```
@@ -222,6 +236,7 @@ the name finds the server. Local, with a payer:
 | `POST /probe?url=` | service price × 2.5 + $0.005, x402 | paidcheck checks the seller (I1-I5), buys once only from a bound payee with its own account, retries the same request with the same `Idempotency-Key` (paying again if the seller asks) and reads the mirror node: P1 exact debit, P2 2xx in time, P3 no second debit on the retry, P4 paid to the bound `payTo`; the result goes to HCS, the purchases to the ledger as costs. The price covers both purchases plus 50% |
 | `GET /agents/:name` | free | the finished mint of a name |
 | `POST /check` | $0.005, x402 | `{ url }`, `{ requirement, resourceUrl }` or `{ paymentRequired }`; returns reports with `hcsRef` |
+| `GET /public/board`, `POST /board` | free | the payee board; add an x402 endpoint that takes payment on Hedera |
 | `GET /public/state` | free | agents with watch state, the live demo checks, the ledger summed by type and tag |
 | `POST /mcp` | free | MCP over Streamable HTTP (stateless): `list_agents`, `get_agent`, `check_payee` (how to pay) |
 | `GET /health` | free | |
