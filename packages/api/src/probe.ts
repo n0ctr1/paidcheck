@@ -11,7 +11,8 @@
  *
  * It first runs the same pre-payment check as /check (I1-I5) and pays only a bound payee:
  * paidcheck follows its own rule, so a mismatch or unbound seller is reported with P1-P4
- * "not-run" and nothing is bought. A result with no data is "not-read", never "pass".
+ * "not-run" and nothing is bought. With unbound=allow (the buyer's policy, as in the SDK) an
+ * unbound payee is bought from too; a mismatch never is. A result with no data is "not-read", never "pass".
  *
  * Price (CLAUDE.md: "price of the service + 50%"), plus the /check price for the reads and
  * the HCS messages: amount * 1.5 + CHECK_PRICE. The buyer's payment settles before paidcheck
@@ -43,11 +44,15 @@ export interface ProbeRecord {
   id: string;
   at: string;
   resourceUrl: string;
+  /** The URL the buyer asked to probe; bought as given (resource.url may drop the query). */
+  url?: string;
   requirement: PaymentRequirement;
   payment: { txId?: string; payer?: string; amountAtomic?: string; settledTx?: string; payerConfirmed?: boolean };
   report?: CheckReport;
   purchase?: { status?: number; ms?: number; tx?: string; error?: string; replayStatus?: number };
   checks?: ProbeChecks;
+  /** Buy from an unbound payee too (the buyer's policy, as in the SDK); mismatch is never bought. */
+  unbound?: "allow";
   notes?: string[];
   hcs: Record<string, SubmitIntent>;
   ref?: string;
@@ -127,9 +132,10 @@ export async function runProbe(ctx: MinterContext, cctx: CheckContext, client: x
   const mirror = ctx.mirrorUrl.replace(/\/$/, "");
   const req = r.requirement;
   r.report = await checkRequirement(cctx, req, r.resourceUrl);
-  if (r.report.tier !== "bound") {
+  const payable = r.report.tier === "bound" || (r.report.tier === "unbound" && r.unbound === "allow");
+  if (!payable) {
     r.checks = { P1: "not-run", P2: "not-run", P3: "not-run", P4: "not-run" };
-    r.notes = [`not bought: the payee is ${r.report.tier}; paidcheck pays only bound payees`];
+    r.notes = [`not bought: the payee is ${r.report.tier}; paidcheck pays only bound payees${r.report.tier === "unbound" ? " (unbound=allow buys anyway)" : ""}`];
     await store.save(r);
     return;
   }
@@ -147,8 +153,9 @@ export async function runProbe(ctx: MinterContext, cctx: CheckContext, client: x
   const t0 = Date.now();
   let P2: ProbeResult = "fail";
   r.purchase = {};
+  if (r.report.tier === "unbound") r.notes = ["payee unbound: bought on request (unbound=allow); P4 checks the payTo of the 402, which no identity vouches for"];
   try {
-    const res = await pay(r.resourceUrl, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
+    const res = await pay(r.url ?? r.resourceUrl, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
     r.purchase.status = res.status;
     r.purchase.ms = Date.now() - t0;
     const h = res.headers.get("PAYMENT-RESPONSE") ?? res.headers.get("X-PAYMENT-RESPONSE");
@@ -164,7 +171,7 @@ export async function runProbe(ctx: MinterContext, cctx: CheckContext, client: x
 
   // P3: the same signed payment again must not move money a second time.
   if (paidHeader) {
-    const again = await fetch(r.resourceUrl, {
+    const again = await fetch(r.url ?? r.resourceUrl, {
       headers: { "PAYMENT-SIGNATURE": paidHeader }, signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
     }).catch(() => null);
     r.purchase.replayStatus = again?.status;
@@ -256,6 +263,14 @@ export function publicProbe(r: ProbeRecord) {
   };
 }
 
+/** The target, from ?url= or a JSON body { "url": ... } (catalog clients send the body). */
+export async function probeUrlOf(c: Context): Promise<string | undefined> {
+  const q = c.req.query("url");
+  if (q) return q;
+  const body = (await c.req.json().catch(() => null)) as { url?: unknown } | null;
+  return typeof body?.url === "string" ? body.url : undefined;
+}
+
 /**
  * Mounts POST /probe. `paid` is the x402 middleware (with a "POST /probe" route priced from the
  * target cached here); the probe runs only after the buyer's payment settled.
@@ -266,9 +281,10 @@ export function mountProbe(app: import("hono").Hono, ctx: MinterContext, opts: {
 }) {
   /** Before payment: read the seller's 402, so the price is known and bad targets cost nothing. */
   const target: MiddlewareHandler = async (c, next) => {
-    const url = c.req.query("url");
+    const url = await probeUrlOf(c);
     if (!url || !/^https:\/\//.test(url)) return c.json({ error: "give ?url=<https x402 resource>" }, 400);
     const hit = opts.targets.get(url);
+    c.set("probeUrl" as never, url as never);
     if (!hit || Date.now() - hit.at > 120_000) {
       try {
         opts.targets.set(url, { at: Date.now(), ...(await probeTarget(url, ctx.usdcTokenId)) });
@@ -306,10 +322,11 @@ export function mountProbe(app: import("hono").Hono, ctx: MinterContext, opts: {
   };
 
   app.use("/probe", target, after, opts.paid);
-  app.post("/probe", (c: Context) => {
-    const url = c.req.query("url")!;
-    const t = opts.targets.get(url)!;
-    const r: ProbeRecord = { id: randomUUID(), at: new Date().toISOString(), resourceUrl: t.resourceUrl, requirement: t.requirement, payment: {}, hcs: {} };
+  app.post("/probe", async (c: Context) => {
+    const t = opts.targets.get(c.get("probeUrl" as never) as string)!;
+    const body = (await c.req.json().catch(() => null)) as { unbound?: unknown } | null;
+    const unbound = c.req.query("unbound") === "allow" || body?.unbound === "allow" ? "allow" as const : undefined;
+    const r: ProbeRecord = { id: randomUUID(), at: new Date().toISOString(), resourceUrl: t.resourceUrl, url: c.get("probeUrl" as never) as string, requirement: t.requirement, unbound, payment: {}, hcs: {} };
     c.set("probeRecord" as never, r as never);
     return c.json({ accepted: true });
   });

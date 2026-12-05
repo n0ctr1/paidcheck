@@ -27,6 +27,7 @@ import { HEDERA_TESTNET_CHAIN_ID } from "@paidcheck/hedera";
 import { CHECK_PRICE_ATOMIC, CheckStore, afterCheckSettled, checkContextFrom, checkHandler, writeCheckRevenue, type CheckRecord } from "./check.js";
 import { mountFixtures, type FixtureConfig } from "@paidcheck/fixtures";
 import type { x402Client } from "@x402/core/client";
+import { bazaarResourceServerExtension, declareDiscoveryExtension } from "@x402/extensions/bazaar";
 import type { PaymentRequirement } from "@paidcheck/binding";
 import { ProbeStore, mountProbe, probePrice, writeProbeLines } from "./probe.js";
 import { mountPublic } from "./public.js";
@@ -251,7 +252,18 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
     // No settle response at all: unknown; the guard reconciles on the next attempt.
   };
 
-  const server = new x402ResourceServer(opts.facilitator).register(NETWORK, new ExactHederaScheme());
+  const server = new x402ResourceServer(opts.facilitator).register(NETWORK, new ExactHederaScheme())
+    .registerExtension(bazaarResourceServerExtension);
+  // x402 Bazaar: the facilitator (Blocky402) lists routes that declare the discovery extension
+  // once a paying client echoes it. The resource URL is given explicitly: behind the TLS proxy
+  // the app itself sees http, and catalogs drop non-https or relative resource URLs.
+  const base = (opts.publicBaseUrl ?? "https://api.paidcheck.dev").replace(/\/$/, "");
+  const reportExample = {
+    tier: "bound", payTo: "0.0.11721904", network: "hedera:testnet",
+    outcomes: { erc8478: "verified-delegation", hedera: "verified-alias", ens: "ens-verified" },
+    identity: { ens: "weather.paidcheck.eth", registry: "eip155:296:0x8004A818BFB912233c491871b3d84c89A494BD9e", agentId: "233" },
+    hcsRef: "0.0.11722273/9",
+  };
   const paid = paymentMiddleware(
     {
       "POST /mint/:id/pay": {
@@ -277,8 +289,24 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
           maxTimeoutSeconds: 60,
           price: { amount: CHECK_PRICE_ATOMIC.toString(), asset: ctx.usdcTokenId },
         },
+        resource: `${base}/check`,
         description: "paidcheck /check: is this x402 payTo the agent's? ERC-8478 + ENS + Hedera profile",
         mimeType: "application/json",
+        serviceName: "paidcheck check",
+        tags: ["x402", "payee-check", "erc-8004", "ens", "hedera"],
+        iconUrl: "https://paidcheck.dev/apple-touch-icon.png",
+        extensions: declareDiscoveryExtension({
+          bodyType: "json",
+          input: { url: "https://api.paidcheck.dev/fixtures/weather" },
+          inputSchema: {
+            properties: {
+              url: { type: "string", description: "x402 resource; paidcheck reads its 402 answer" },
+              requirement: { type: "object", description: "one accepts entry of a 402 answer (with resourceUrl)" },
+              resourceUrl: { type: "string" },
+            },
+          },
+          output: { example: { reports: [reportExample], payment: "0.0.7162784@1796423803.405461348" } },
+        }),
       },
       "POST /probe": {
         accepts: {
@@ -287,14 +315,25 @@ export function createApp(ctx: MinterContext, opts: AppOptions) {
           payTo: ctx.operatorAccountId,
           maxTimeoutSeconds: 120,
           price: async (rc) => {
-            const url = rc.adapter.getQueryParam?.("url");
+            const fromBody = (await rc.adapter.getBody?.()) as { url?: unknown } | undefined;
+            const url = rc.adapter.getQueryParam?.("url") ?? fromBody?.url;
             const t = typeof url === "string" ? probeTargets.get(url) : undefined;
             if (!t) throw new Error("no probe target");
             return { amount: probePrice(BigInt(t.requirement.amount ?? 0)).toString(), asset: ctx.usdcTokenId };
           },
         },
+        resource: `${base}/probe`,
         description: "paidcheck /probe: buy once from the seller and check P1-P4 (exact debit, 2xx, no double charge, paid to the bound payTo)",
         mimeType: "application/json",
+        serviceName: "paidcheck probe",
+        tags: ["x402", "payee-check", "probe", "hedera"],
+        iconUrl: "https://paidcheck.dev/apple-touch-icon.png",
+        extensions: declareDiscoveryExtension({
+          bodyType: "json",
+          input: { url: "https://api.paidcheck.dev/fixtures/weather" },
+          inputSchema: { properties: { url: { type: "string", description: "x402 resource to buy from (also accepted as ?url=)" } } },
+          output: { example: { probe: { ...reportExample, checks: { P1: "pass", P2: "pass", P3: "pass", P4: "pass" }, hcsRef: "0.0.11722273/14" } } },
+        }),
       },
     },
     server,
