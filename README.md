@@ -482,6 +482,18 @@ CI/CD (GitHub Actions):
   CI secrets. On the host: `git pull`, `npm ci` with the API stopped if dependencies changed,
   then `systemctl restart paidcheck-api`.
 
+## How this was built (use of AI)
+
+Built during the hackathon by n0ctr1. Claude Code (Anthropic) was used to write the code and
+the tests. The architecture, the implementation ideas and the key decisions are mine: what
+paidcheck does, how it is split into packages, the check rules and tiers, the economics, and
+which standards are used for what. AI sped up the development; I reviewed and ran everything
+and checked every on-chain step against the chain.
+
+The spec was written before the first line of code and used as the working brief for the
+assistant: [docs/spec.md](docs/spec.md) is its English version. No other AI tools were used.
+Libraries are listed in each `package.json`.
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
