@@ -5,5 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build:npm": "esbuild src/cli.ts --bundle --platform=node --format=esm --target=node22 --external:viem --external:@hiero-ledger/sdk '--external:@x402/*' --external:dotenv '--external:@noble/*' --banner:js='#!/usr/bin/env node' --outfile=npm/dist/cli.js"
   }
 }

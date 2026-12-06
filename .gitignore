@@ -8,3 +8,5 @@ coverage/
 .DS_Store
 data/
 delegations/
+packages/bindkit/npm/dist/
+packages/bindkit/npm/LICENSE
