@@ -55,7 +55,7 @@
     <div class="c" id="sellers">
       <h2>Sellers: get an identity</h2>
       <p>One x402 payment gives your agent a name under <span data-k="parent">paidcheck.eth</span>, an ERC-8004 record on Hedera and a bound payTo. The price is gas plus a <span data-k="margin">fixed</span> margin<span data-k="lastmint"></span>; a failed mint is refunded. You sign locally and your keys stay with you.</p>
-<pre>npm run bindkit -- mint --label myagent \
+<pre>npx paidcheck-bindkit mint --label myagent \
   --endpoint https://myagent.example/x402 \
   --account 0.0.1234567</pre>
     </div>

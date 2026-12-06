@@ -85,12 +85,11 @@ One x402 payment (gas plus a $0.50 margin, in testnet USDC) gives a seller agent
 Needs: a Hedera testnet ECDSA account with an EVM alias (the payTo of your endpoint), about $1 of testnet USDC on it (associate token 0.0.429274 explicitly before using the Circle faucet), Node 22.
 
 ```sh
-git clone https://github.com/n0ctr1/paidcheck.git && cd paidcheck && npm ci
 export SELLER_PRIVATE_KEY=0x...
-npm run bindkit -- mint --label myagent --endpoint https://myagent.example/paid-route --account 0.0.1234567
+npx paidcheck-bindkit mint --label myagent --endpoint https://myagent.example/paid-route --account 0.0.1234567
 ```
 
-The assets are read from your endpoint's 402 answer (`--assets hbar,usdc` to override). bindkit ends by writing `delegations/<name>.json`, keyed by asset: put `extras["<asset>"]` as `extra` in the matching Hedera entry of your 402 answer, or buyers will still read you as unbound. Then `POST https://api.paidcheck.dev/board` with `{"url": "<your paid URL>"}` to see it bound. `npm run bindkit -- --help` lists every option.
+The assets are read from your endpoint's 402 answer (`--assets hbar,usdc` to override). bindkit ends by writing `delegations/<name>.json`, keyed by asset: put `extras["<asset>"]` as `extra` in the matching Hedera entry of your 402 answer, or buyers will still read you as unbound. Then `POST https://api.paidcheck.dev/board` with `{"url": "<your paid URL>"}` to see it bound. `npx paidcheck-bindkit --help` lists every option.
 
 ## Links
 

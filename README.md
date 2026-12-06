@@ -276,12 +276,13 @@ paid to, in HBAR or USDC), about $1 of testnet USDC on it to pay for the mint
 `0.0.429274` explicitly first, automatic association is not enough), a little HBAR, and Node 22.
 
 ```sh
-git clone https://github.com/n0ctr1/paidcheck && cd paidcheck && npm ci
 export SELLER_PRIVATE_KEY=0x...   # stays on your machine; only signatures leave it
-npm run bindkit -- mint --label myagent --endpoint https://myagent.example/paid-route --account 0.0.1234567
+npx paidcheck-bindkit mint --label myagent --endpoint https://myagent.example/paid-route --account 0.0.1234567
 ```
 
-bindkit checks your account, reads which assets your endpoint charges in from its 402 answer
+bindkit is published on npm as [`paidcheck-bindkit`](https://www.npmjs.com/package/paidcheck-bindkit)
+(the same CLI as `packages/bindkit`, bundled; from a clone, `npm run bindkit --` works too).
+It checks your account, reads which assets your endpoint charges in from its 402 answer
 (`--assets hbar,usdc` to override), signs the ENSIP-28 consent, gets a free quote and pays it
 over x402 (refused above `--max-usd`, default 5), waits for the mint, sends `setAgentWallet`
 from your key and signs one ERC-8478 payee delegation per asset. paidcheck checks each
@@ -304,7 +305,7 @@ paidcheck fails after you paid, you are refunded in full. Renew the delegations 
 expire (30 days), or after rotating your agent wallet:
 
 ```sh
-npm run bindkit -- delegate --label myagent --account 0.0.1234567
+npx paidcheck-bindkit delegate --label myagent --account 0.0.1234567
 ```
 
 ## Buyers
