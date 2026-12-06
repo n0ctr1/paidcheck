@@ -363,8 +363,13 @@ the name finds the server. Local, with a payer:
 | `GET /health` | free | |
 
 Paid routes (`/check`, `/probe`, the fixtures) accept `Idempotency-Key`: a retry with the same
-key and request gets the first answer, with its `PAYMENT-RESPONSE`, and no new 402, so a buyer
-that lost a response never pays twice. Keys are kept in memory for 24 h.
+key and request gets the first answer, with its `PAYMENT-RESPONSE`, a `Repr-Digest` of the
+body and no new 402, so a buyer that lost a response never pays twice. `/check` and `/probe`
+also declare the x402 `payment-identifier` extension, and its id works as a second key. The
+request is compared by part (method, URL, body and, with a payment, its network, asset and
+amount); the same key with another request is 422 and names the parts that differ and the
+transaction of the first payment, so the client can reconcile before retrying. Keys are kept
+in memory for 24 h.
 
 All x402 payments go through the Blocky402 facilitator on Hedera testnet to paidcheck's
 account `0.0.10398276`. `/check` and `/probe` take USDC or HBAR: the 402 answer lists the
@@ -409,7 +414,12 @@ HBAR/ETH price and its source (Hedera exchange rate, Chainlink ETH/USD on Sepoli
   per key in the shared data directory keeps the API and the scripts to one copy.
 - Payments from paidcheck's own fixture accounts are tagged `fixture`, the starting deposit
   `seed`; neither is revenue. The public page shows revenue from others, costs and net
-  without fixtures.
+  without fixtures, and lists the latest payments from others in their own table.
+- Costs are also split by purpose (`book.costsBy` in `/public/state`): serving paid calls
+  (HCS fees, gas of mints an outside customer paid for), inputs bought from other sellers
+  (board and probe purchases), setup (paidcheck's own identity, fixture accounts) and demo
+  (gas of mints no outside customer paid for). The four add up to the costs; `book.perSale`
+  is revenue from others minus the cost of serving it. Net stays the headline number.
 
 ## Architecture
 

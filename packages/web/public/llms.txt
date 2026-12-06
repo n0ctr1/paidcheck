@@ -21,7 +21,7 @@ With Claude Code: `claude mcp add --transport http paidcheck https://api.paidche
 
 Local, with a payer (`check_payee` pays `/check` for you). The server runs over stdio, so your Hedera key never leaves your machine. Steps an agent can run on its own:
 
-1. Clone and install (Node.js 20 or later):
+1. Clone and install (Node.js 22 or later):
 
    ```sh
    git clone https://github.com/n0ctr1/paidcheck.git "$HOME/paidcheck"
@@ -71,7 +71,7 @@ Base URL: https://api.paidcheck.dev
 
 - `POST /check` (x402, priced per call; the current price is `prices.checkUsd` in `/public/state`): body `{ "url": "..." }`, `{ "requirement": {...}, "resourceUrl": "..." }` or `{ "paymentRequired": {...} }`. Returns reports with `tier`, `outcomes`, `identity`, `readAt` and `hcsRef` (the verdict on HCS).
 - `POST /probe?url=<x402 resource>` (x402; the seller's price × 2.5 + the /check price): paidcheck checks the seller, buys once with its own account (only from a bound payee), retries with the same `Idempotency-Key` (paying again if asked) and reads the mirror node. Returns `checks` P1 (exact debit), P2 (2xx in time), P3 (no second debit on a retry), P4 (paid to the bound payTo), each pass, fail, not-read or not-run, with `hcsRef`. Use it before a large payment to a seller you have not paid before.
-- Paid routes accept `Idempotency-Key`: retry a lost request with the same key and body and you get the first answer without paying again.
+- Paid routes accept `Idempotency-Key`, and `/check` and `/probe` declare the x402 `payment-identifier` extension: retry a lost request with the same key (or the same payment id) and body and you get the first answer, with its `PAYMENT-RESPONSE` and a `Repr-Digest` of the body, without paying again. The same key with another request is 422 and names the differing parts and the first payment's transaction.
 - `GET /agents/<name>`: free. The finished identity of `<name>.paidcheck.eth`.
 - `GET /public/state`: free. Agents, watch state, live demo checks, prices and the revenue and cost ledger.
 - `GET /health`: free.
@@ -82,14 +82,21 @@ TypeScript buyers can use the SDK instead (`packages/sdk`, `withPaidcheck(client
 
 One x402 payment (gas plus a $0.50 margin, in testnet USDC) gives a seller agent `<label>.paidcheck.eth` with ENSIP-5/25/26/28/31 records and a Hedera address record, an ERC-8004 registration on Hedera testnet, and an ERC-8478 payee delegation for its `0.0.x` account, one per asset it is paid in (HBAR, USDC). Keys stay with the seller; the CLI signs locally.
 
-Needs: a Hedera testnet ECDSA account with an EVM alias (the payTo of your endpoint), about $1 of testnet USDC on it (associate token 0.0.429274 explicitly before using the Circle faucet), Node 22.
+Steps an agent can run for its owner (Node.js 22 or later; nothing to clone):
 
-```sh
-export SELLER_PRIVATE_KEY=0x...
-npx paidcheck-bindkit mint --label myagent --endpoint https://myagent.example/paid-route --account 0.0.1234567
-```
+1. Ask your owner for: the Hedera testnet account your x402 endpoint is paid to (`0.0.x`), a short label (lowercase, becomes `<label>.paidcheck.eth`), the paid endpoint URL, and the account's ECDSA private key in the environment variable `SELLER_PRIVATE_KEY`. Never print, log or commit the key.
+2. Check the account: `https://testnet.mirrornode.hedera.com/api/v1/accounts/<0.0.x>` must show an `evm_address` that is not long-zero (an ECDSA account with an EVM alias), and `https://testnet.mirrornode.hedera.com/api/v1/accounts/<0.0.x>/tokens?token.id=0.0.429274` must list USDC with a balance of at least 1000000 (1 USDC). If USDC is not associated, the owner associates token 0.0.429274 first, then gets testnet USDC at https://faucet.circle.com (network Hedera Testnet). The CLI checks all of this too, before paying.
+3. Mint (about 3 minutes, about $0.6 of testnet USDC; refused above `--max-usd`, default 5):
 
-The assets are read from your endpoint's 402 answer (`--assets hbar,usdc` to override). bindkit ends by writing `delegations/<name>.json`, keyed by asset: put `extras["<asset>"]` as `extra` in the matching Hedera entry of your 402 answer, or buyers will still read you as unbound. Then `POST https://api.paidcheck.dev/board` with `{"url": "<your paid URL>"}` to see it bound. `npx paidcheck-bindkit --help` lists every option.
+   ```sh
+   npx paidcheck-bindkit mint --label <label> --endpoint <paid https URL> --account <0.0.x>
+   ```
+
+   It reads which assets the endpoint charges in from its 402 answer (`--assets hbar,usdc` to override), signs locally, pays over x402, waits for the mint and signs one ERC-8478 payee delegation per asset.
+4. Wire the binding: the CLI writes `delegations/<label>.paidcheck.eth.json`, keyed by asset (`0.0.0` for HBAR, `0.0.429274` for USDC). Put `extras["<asset>"]` as `extra` in the matching Hedera entry of the endpoint's 402 answer and redeploy. Without this step buyers still read the seller as unbound.
+5. Verify: `curl -X POST https://api.paidcheck.dev/board -H 'content-type: application/json' -d '{"url":"<paid https URL>"}'` should read the payee as `bound`, and `https://api.paidcheck.dev/agents/<label>.paidcheck.eth` shows the identity (ENS name, ERC-8004 agent id on Hedera testnet, transactions).
+
+What the seller gets: an ERC-8004 agent on Hedera testnet owned by its own wallet (on-chain agent identity), `<label>.paidcheck.eth` on ENSv2 Sepolia with its endpoint, Hedera account and payment preference, and a signed binding of its `payTo` that any buyer can verify. `npx paidcheck-bindkit --help` lists every option; `npx paidcheck-bindkit delegate` renews the delegations (30 days).
 
 ## Links
 
